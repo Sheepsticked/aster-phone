@@ -22,7 +22,13 @@ class CallService : CoreService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
-        if (intent?.action == ACTION_ENABLE_MICROPHONE && mIsInForegroundMode) goForeground()
+        when {
+            intent?.action == ACTION_ENABLE_MICROPHONE && mIsInForegroundMode -> goForeground()
+            // After the app is killed during a call, Android restarts this service with that call's notification
+            // still up, though the call is gone and the SIP library won't take it down.
+            !mIsInForegroundMode && SipEngine.currentCall() == null ->
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
         return result
     }
 
