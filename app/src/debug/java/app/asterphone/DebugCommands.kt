@@ -10,6 +10,7 @@ import app.asterphone.data.SipAccount
 import app.asterphone.data.SipTransport
 import app.asterphone.sip.SipEngine
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,6 +60,13 @@ class DebugCommands : BroadcastReceiver() {
             "$PREFIX.SWAP" -> SipEngine.swap()
             "$PREFIX.HANG_UP" -> SipEngine.hangUp()
             "$PREFIX.HOLD" -> SipEngine.setHeld(intent.getBooleanExtra("held", true))
+            "$PREFIX.MUTE" -> SipEngine.setMuted(intent.getBooleanExtra("muted", true))
+            "$PREFIX.SPEAKER" -> SipEngine.setSpeaker(intent.getBooleanExtra("on", true))
+            // Sends tones one by one, spaced like key presses.
+            "$PREFIX.DTMF" -> for (digit in intent.getStringExtra("digits").orEmpty()) {
+                SipEngine.sendDtmf(digit)
+                delay(400)
+            }
             "$PREFIX.REGISTER" -> SipEngine.refreshRegistrations()
             "$PREFIX.STATE" -> Unit
             // Logs counts only, never names or numbers.
