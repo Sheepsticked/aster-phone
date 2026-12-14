@@ -67,7 +67,9 @@ object SipEngine {
     private const val KEY_DIAL_ACCOUNT = "dial_account"
     private val AUDIO_CODECS = setOf("PCMU", "PCMA", "telephone-event")
     private val FINISHED = setOf(Call.State.End, Call.State.Error, Call.State.Released)
+    private val RINGING = setOf(Call.State.IncomingReceived, Call.State.IncomingEarlyMedia)
     private const val PAUSED_RETRY_MILLIS = 60 * 60 * 1000L
+    private const val MAX_CALLS = 2
 
     // Only ever the application context, which lives as long as the process.
     @SuppressLint("StaticFieldLeak")
@@ -81,17 +83,27 @@ object SipEngine {
     private val paused = mutableSetOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val retryPaused = Runnable { resumePaused() }
-    private var connectedAt: Long? = null
-    private var endReason: String? = null
-    // The call shown in the UI, tracked from callbacks so it is known before the Core lists it.
-    private var trackedCall: Call? = null
+    // Calls in progress by call id, in the order they began, tracked from callbacks so they are known
+    // before the Core lists them. A released call is removed.
+    private val calls = LinkedHashMap<String, Call>()
+    // The call the user is dealing with; any other call is waiting or on hold.
+    private var focusedId: String? = null
+    private val connectedAt = mutableMapOf<String, Long>()
+    // Calls that came in during another call, for which the SIP library only beeps while that call is talking.
+    private val quiet = mutableSetOf<String>()
     private var telecom: TelecomCalls? = null
+    private lateinit var ringer: WaitingRinger
 
     private val _accounts = MutableStateFlow<List<AccountState>>(emptyList())
     val accounts: StateFlow<List<AccountState>> = _accounts.asStateFlow()
 
+    // The call the call screen shows.
     private val _call = MutableStateFlow<CallInfo?>(null)
     val call: StateFlow<CallInfo?> = _call.asStateFlow()
+
+    // A second call next to the shown one: ringing while the user is in a call, or on hold.
+    private val _otherCall = MutableStateFlow<CallInfo?>(null)
+    val otherCall: StateFlow<CallInfo?> = _otherCall.asStateFlow()
 
     // Kept after the call is released, so the call screen can still show how it ended.
     private val _ended = MutableStateFlow<CallInfo?>(null)
@@ -122,6 +134,7 @@ object SipEngine {
         core = factory.createCore(null, null, context)
         configure(core)
         telecom = TelecomCalls.create(context)
+        ringer = WaitingRinger(context)
         // Telecom takes audio focus for its calls, so the SIP library must not compete for it.
         if (telecom != null) core.config.setBool("audio", "android_disable_audio_focus_requests", true)
         core.addListener(listener)
@@ -157,7 +170,8 @@ object SipEngine {
         core.isIpv6Enabled = false
         core.isNativeRingingEnabled = true
         core.isVibrationOnIncomingCallEnabled = true
-        core.setMaxCalls(1)
+        // One call to talk on and one waiting or on hold; further callers get busy.
+        core.setMaxCalls(MAX_CALLS)
         core.setUseRfc2833ForDtmf(true)
         core.setUseInfoForDtmf(false)
         // Random local ports for UDP and TCP; TLS is not used.
@@ -281,20 +295,34 @@ object SipEngine {
         val params = core.createCallParams(null) ?: return "Can't start a call"
         params.account = linphoneAccount
         params.isVideoEnabled = false
-        connectedAt = null
-        endReason = null
         _ended.value = null
-        trackedCall = core.inviteAddressWithParams(address, params) ?: return "The call didn't start"
+        val call = core.inviteAddressWithParams(address, params) ?: return "The call didn't start"
+        follow(call)
+        focusedId = idOf(call)
         publishCall()
         return null
     }
 
+    /** Answers the ringing call. A call in progress goes on hold; the SIP library does that when the new one is accepted. */
     @MainThread
     fun answer() {
         val call = ringingCall() ?: return
+        focusedId = idOf(call)
+        // Keeps the waiting ringer off while the other call pauses before this one connects.
+        quiet -= idOf(call)
         val params = core.createCallParams(call)
         params?.isVideoEnabled = false
         call.acceptWithParams(params)
+        publishCall()
+    }
+
+    /** Ends the shown call and answers the one waiting. */
+    @MainThread
+    fun hangUpAndAnswer() {
+        val ringing = ringingCall() ?: return
+        quiet -= idOf(ringing)
+        shownCall()?.takeIf { it !== ringing && idOf(it) != idOf(ringing) }?.terminate()
+        answer()
     }
 
     @MainThread
@@ -302,22 +330,34 @@ object SipEngine {
         ringingCall()?.decline(Reason.Declined)
     }
 
+    /** Ends the shown call; a call waiting or on hold stays. */
     @MainThread
     fun hangUp() {
-        val ringing = ringingCall()
-        if (ringing != null) ringing.decline(Reason.Declined) else activeCall()?.terminate()
+        val call = shownCall() ?: return
+        if (call.state in RINGING) call.decline(Reason.Declined) else call.terminate()
+    }
+
+    /** Puts the shown call on hold and takes the held one off hold. */
+    @MainThread
+    fun swap() {
+        val other = otherCallNow() ?: return
+        if (other.state != Call.State.Paused) return
+        focusedId = idOf(other)
+        // Resuming puts the call in progress on hold first, in the SIP library.
+        other.resume()
+        publishCall()
     }
 
     @MainThread
     fun setMuted(muted: Boolean) {
-        activeCall()?.microphoneMuted = muted
+        shownCall()?.microphoneMuted = muted
         publishCall()
     }
 
     /** Routes audio to the loudspeaker, or back to a headset or the earpiece. */
     @MainThread
     fun setSpeaker(on: Boolean) {
-        val call = activeCall() ?: return
+        val call = shownCall() ?: return
         val preferred = if (on) {
             listOf(AudioDevice.Type.Speaker)
         } else {
@@ -332,19 +372,19 @@ object SipEngine {
 
     /** The call in progress as it is right now, which can be ahead of [call] inside a state change. */
     @MainThread
-    fun currentCall(): CallInfo? = if (::core.isInitialized) activeCall()?.let { describe(it) } else null
+    fun currentCall(): CallInfo? = if (::core.isInitialized) shownCall()?.let { describe(it) } else null
 
-    /** Puts the call on hold, or takes it off hold. */
+    /** Puts the shown call on hold, or takes it off hold; taking it off hold puts any other call on hold. */
     @MainThread
     fun setHeld(held: Boolean) {
-        val call = activeCall() ?: return
+        val call = shownCall() ?: return
         if (held && call.state == Call.State.StreamsRunning) call.pause()
         if (!held && call.state == Call.State.Paused) call.resume()
     }
 
     @MainThread
     fun sendDtmf(digit: Char) {
-        activeCall()?.sendDtmf(digit)
+        shownCall()?.sendDtmf(digit)
     }
 
     private val listener = object : CoreListenerStub() {
@@ -362,16 +402,24 @@ object SipEngine {
         }
 
         override fun onCallStateChanged(core: Core, call: Call, state: Call.State?, message: String) {
-            if (state != null) telecom?.onCallState(call, state)
-            val tracked = track(call, state)
+            val id = idOf(call)
+            if (state == Call.State.IncomingReceived && id !in calls && turnAway(calls.values.map { phaseOf(it.state) })) {
+                // Not followed, so neither Telecom nor the screen hears of it.
+                call.decline(Reason.Busy)
+                return
+            }
+            val followed = id in calls || (state != null && state !in FINISHED && follow(call))
+            if (state != null && followed) telecom?.onCallState(call, state)
             when (state) {
-                Call.State.IncomingReceived -> if (tracked) {
-                    endReason = null
-                    _ended.value = null
+                Call.State.IncomingReceived -> {
+                    // The SIP library rings only for a call that comes when there is no other.
+                    if (core.callsNb > 1) quiet += id
+                    if (calls.values.count { it.state !in FINISHED } == 1) _ended.value = null
                 }
-                Call.State.Connected -> if (connectedAt == null) connectedAt = SystemClock.elapsedRealtime()
-                Call.State.End, Call.State.Error -> if (tracked) {
-                    endReason = describeEnd(call)
+                Call.State.Connected -> connectedAt.getOrPut(id) { SystemClock.elapsedRealtime() }
+                // A call the user brings back, or one Telecom resumes, becomes the one shown.
+                Call.State.Resuming, Call.State.StreamsRunning -> if (followed) focusedId = id
+                Call.State.End, Call.State.Error -> if (followed && calls.values.none { it.state !in FINISHED }) {
                     _ended.value = describe(call)
                 }
                 Call.State.Released -> {
@@ -379,7 +427,10 @@ object SipEngine {
                         val info = describe(call)
                         CallNotifications.showMissed(context, info.name, info.accountLabel)
                     }
-                    if (core.callsNb == 0) connectedAt = null
+                    calls.remove(id)
+                    connectedAt.remove(id)
+                    quiet.remove(id)
+                    if (focusedId == id) focusedId = null
                 }
                 else -> Unit
             }
@@ -410,13 +461,22 @@ object SipEngine {
     }
 
     private fun publishCall() {
-        val info = activeCall()?.let { describe(it) }
+        val shown = shownCall()
+        val info = shown?.let { describe(it) }
+        val other = otherCallNow()?.let { describe(it) }
         _call.value = info
+        _otherCall.value = other
         if (info == null || info.phase == CallPhase.Ended) {
             CallNotifications.cancelCall(context)
         } else {
             CallNotifications.showCall(context, info)
         }
+        if (other?.phase == CallPhase.Ringing) CallNotifications.showWaiting(context, other) else CallNotifications.cancelWaiting(context)
+        // The SIP library beeps in the earpiece for a call that comes during a call. Once no call is talking,
+        // because it is on hold or has ended, ring like a first call.
+        val quietRinging = calls.any { (id, call) -> id in quiet && call.state in RINGING }
+        val talking = calls.values.any { phaseOf(it.state) == CallPhase.Connected || phaseOf(it.state) == CallPhase.Dialing }
+        if (quietRinging && !talking) ringer.start() else ringer.stop()
     }
 
     private fun loadHistory() {
@@ -440,18 +500,20 @@ object SipEngine {
         }
     }
 
+    private fun phaseOf(state: Call.State?): CallPhase = when (state) {
+        Call.State.IncomingReceived, Call.State.IncomingEarlyMedia, Call.State.PushIncomingReceived -> CallPhase.Ringing
+        Call.State.Idle, Call.State.OutgoingInit, Call.State.OutgoingProgress,
+        Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> CallPhase.Dialing
+        Call.State.End, Call.State.Error, Call.State.Released -> CallPhase.Ended
+        Call.State.Pausing, Call.State.Paused -> CallPhase.OnHold
+        else -> CallPhase.Connected
+    }
+
     private fun describe(call: Call): CallInfo {
         val remote = call.remoteAddress
         val number = remote.username.orEmpty()
         val name = displayName(remote.displayName, number).ifEmpty { remote.asStringUriOnly() }
-        val phase = when (call.state) {
-            Call.State.IncomingReceived, Call.State.IncomingEarlyMedia, Call.State.PushIncomingReceived -> CallPhase.Ringing
-            Call.State.Idle, Call.State.OutgoingInit, Call.State.OutgoingProgress,
-            Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> CallPhase.Dialing
-            Call.State.End, Call.State.Error, Call.State.Released -> CallPhase.Ended
-            Call.State.Pausing, Call.State.Paused -> CallPhase.OnHold
-            else -> CallPhase.Connected
-        }
+        val phase = phaseOf(call.state)
         val account = accountFor(call)
         return CallInfo(
             name = name,
@@ -459,27 +521,22 @@ object SipEngine {
             accountLabel = account?.label.orEmpty(),
             incoming = call.dir == Call.Dir.Incoming,
             phase = phase,
-            connectedAt = if (phase == CallPhase.Connected || phase == CallPhase.OnHold) connectedAt else null,
+            connectedAt = if (phase == CallPhase.Connected || phase == CallPhase.OnHold) connectedAt[idOf(call)] else null,
             muted = call.microphoneMuted,
             speaker = call.outputAudioDevice?.type == AudioDevice.Type.Speaker,
-            endReason = if (phase == CallPhase.Ended) endReason else null,
+            endReason = if (phase == CallPhase.Ended) describeEnd(call) else null,
             accountId = account?.id,
             accountExtension = account?.username.orEmpty(),
         )
     }
 
-    /**
-     * Follows [call] unless another call is already in progress, such as one being rejected as busy.
-     * Returns whether [call] is the one shown in the UI.
-     */
-    private fun track(call: Call, state: Call.State?): Boolean {
-        val current = trackedCall
-        val busyWithOther = current != null && current.state !in FINISHED &&
-            current.callLog.callId != call.callLog.callId
-        if (busyWithOther) return false
-        trackedCall = if (state == Call.State.Released) null else call
+    /** Starts following [call]; always true, for use in conditions. */
+    private fun follow(call: Call): Boolean {
+        calls.getOrPut(idOf(call)) { call }
         return true
     }
+
+    private fun idOf(call: Call): String = call.callLog.callId.orEmpty()
 
     /** A reason for outgoing calls that didn't end with a normal hang-up; incoming calls end as the user chose. */
     private fun describeEnd(call: Call): String? {
@@ -515,10 +572,42 @@ object SipEngine {
     internal fun displayName(sipName: String?, number: String): String =
         number.takeIf { it.isNotEmpty() }?.let(PhoneContacts::nameFor) ?: sipName?.takeIf { it.isNotBlank() } ?: number
 
-    private fun activeCall(): Call? =
-        trackedCall?.takeIf { it.state != Call.State.Released } ?: core.currentCall ?: core.calls.firstOrNull()
-
-    private fun ringingCall(): Call? = activeCall()?.takeIf {
-        it.state == Call.State.IncomingReceived || it.state == Call.State.IncomingEarlyMedia
+    private fun pick(): CallPick<String> {
+        val pick = pickCalls(calls.keys.toList(), focusedId) { phaseOf(calls[it]?.state) }
+        // Keep the choice, so a held call stays shown after the other call ends.
+        if (pick.shown != null && phaseOf(calls[pick.shown]?.state) != CallPhase.Ended) focusedId = pick.shown
+        return pick
     }
+
+    private fun shownCall(): Call? = pick().shown?.let { calls[it] }
+
+    private fun otherCallNow(): Call? = pick().other?.let { calls[it] }
+
+    private fun ringingCall(): Call? = calls.values.firstOrNull { it.state in RINGING }
+}
+
+/** The call the call screen shows, and a second call waiting or on hold beside it. */
+internal data class CallPick<T>(val shown: T?, val other: T?)
+
+/**
+ * Chooses which of [calls] the screen shows: the [focused] call while it lasts, else a call already answered,
+ * else a ringing one. An ended call stays shown only when no other call is left.
+ */
+internal fun <T> pickCalls(calls: List<T>, focused: T?, phaseOf: (T) -> CallPhase): CallPick<T> {
+    val open = calls.filter { phaseOf(it) != CallPhase.Ended }
+    val shown = focused?.takeIf { it in open }
+        ?: open.firstOrNull { phaseOf(it) != CallPhase.Ringing }
+        ?: open.firstOrNull()
+        ?: focused?.takeIf { it in calls }
+        ?: calls.lastOrNull()
+    return CallPick(shown, open.firstOrNull { it != shown })
+}
+
+/**
+ * Whether a new incoming call should get busy instead of ringing: there is no room for it, or another call
+ * is still ringing or being dialled, so it couldn't be answered by putting that call on hold.
+ */
+internal fun turnAway(others: List<CallPhase>): Boolean {
+    val open = others.filter { it != CallPhase.Ended }
+    return open.size >= 2 || open.any { it == CallPhase.Ringing || it == CallPhase.Dialing }
 }

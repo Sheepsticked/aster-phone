@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 /** Incoming and in-call screen. It can show over the lock screen. */
 class CallActivity : ComponentActivity() {
     private var answerAfterPermission = false
+    private var endCurrentOnAnswer = false
     private var proximityLock: PowerManager.WakeLock? = null
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -46,6 +47,7 @@ class CallActivity : ComponentActivity() {
             AsterPhoneTheme {
                 val call by SipEngine.call.collectAsStateWithLifecycle()
                 val ended by SipEngine.ended.collectAsStateWithLifecycle()
+                val other by SipEngine.otherCall.collectAsStateWithLifecycle()
                 var last by remember { mutableStateOf<CallInfo?>(null) }
                 LaunchedEffect(call) { call?.let { last = it } }
                 // Keep showing the last call as ended for a moment after it goes away.
@@ -63,7 +65,7 @@ class CallActivity : ComponentActivity() {
                 }
                 CallScreen(
                     call = shown,
-                    onAnswer = ::answer,
+                    onAnswer = { answer() },
                     onDecline = SipEngine::decline,
                     onHangUp = SipEngine::hangUp,
                     onMute = SipEngine::setMuted,
@@ -72,6 +74,9 @@ class CallActivity : ComponentActivity() {
                     onDtmf = SipEngine::sendDtmf,
                     onClose = ::finish,
                     onCallAgain = { shown?.let(::callAgain) },
+                    other = other,
+                    onHangUpAndAnswer = { answer(endCurrent = true) },
+                    onSwap = SipEngine::swap,
                 )
             }
         }
@@ -98,7 +103,9 @@ class CallActivity : ComponentActivity() {
         if (intent?.action == ACTION_ANSWER) answer()
     }
 
-    private fun answer() {
+    /** Answers the ringing call; with [endCurrent], ends the call in progress instead of putting it on hold. */
+    private fun answer(endCurrent: Boolean = false) {
+        endCurrentOnAnswer = endCurrent
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             answerNow()
         } else {
@@ -110,7 +117,7 @@ class CallActivity : ComponentActivity() {
     private fun answerNow() {
         // This screen is visible, so the call service may now use the microphone in the background too.
         CallService.enableMicrophone(this)
-        SipEngine.answer()
+        if (endCurrentOnAnswer) SipEngine.hangUpAndAnswer() else SipEngine.answer()
     }
 
     /** Turns the screen off when the phone is held to the ear. */

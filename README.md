@@ -24,6 +24,12 @@ SIP softphone.
 </details>
 
 <details>
+<summary>Call waiting</summary>
+
+<img src="docs/screenshots/call-waiting.png" alt="Call in progress with a second incoming call above it, offering Decline, Hold and answer, and End call and answer" width="280">
+</details>
+
+<details>
 <summary>Accounts</summary>
 
 <img src="docs/screenshots/accounts.png" alt="List of SIP accounts with their registration status" width="280">
@@ -46,6 +52,10 @@ SIP softphone.
   Holding an account in that list opens its settings
 - Receives calls in the background without push notifications or Google services
 - Incoming call screen over the lock screen, mute, speaker, hold, DTMF keypad
+- Call waiting: a second call can ring during a call. It shows at the top of the call screen and as its own
+  notification, where it can be declined, answered with the first call put on hold, or answered after ending
+  the first call. With two calls, the held one stays at the top of the screen and Swap switches between them.
+  A third caller gets busy
 - Calls are registered with Android's Telecom service: answering a mobile call puts the SIP call on hold,
   and Bluetooth headsets, watches and cars can answer or end it
 - Names from the phone's contacts on calls, notifications and call history. While a number is typed, the

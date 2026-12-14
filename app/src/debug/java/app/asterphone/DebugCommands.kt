@@ -28,6 +28,7 @@ class DebugCommands : BroadcastReceiver() {
                 run(app, intent)
                 Log.i(TAG, "accounts=${SipEngine.accounts.value.map { "${it.account.id}:${it.status}:${it.detail}" }}")
                 Log.i(TAG, "call=${SipEngine.call.value}")
+                Log.i(TAG, "other=${SipEngine.otherCall.value}")
             } catch (e: Exception) {
                 Log.e(TAG, "${intent.action} failed", e)
             } finally {
@@ -53,7 +54,9 @@ class DebugCommands : BroadcastReceiver() {
             )
             "$PREFIX.REMOVE_ACCOUNT" -> app.accountStore.delete(id)
             "$PREFIX.DIAL" -> SipEngine.dial(id, intent.getStringExtra("number").orEmpty())?.let { Log.w(TAG, it) }
-            "$PREFIX.ANSWER" -> SipEngine.answer()
+            "$PREFIX.ANSWER" -> if (intent.getBooleanExtra("end_current", false)) SipEngine.hangUpAndAnswer() else SipEngine.answer()
+            "$PREFIX.DECLINE" -> SipEngine.decline()
+            "$PREFIX.SWAP" -> SipEngine.swap()
             "$PREFIX.HANG_UP" -> SipEngine.hangUp()
             "$PREFIX.HOLD" -> SipEngine.setHeld(intent.getBooleanExtra("held", true))
             "$PREFIX.REGISTER" -> SipEngine.refreshRegistrations()

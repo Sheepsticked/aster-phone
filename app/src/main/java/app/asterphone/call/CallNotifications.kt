@@ -19,27 +19,7 @@ object CallNotifications {
     /** The call notification. It is also the call service's foreground notification, so both share [Notifications.ID_CALL]. */
     fun build(context: Context, info: CallInfo?): Notification {
         val open = activityIntent(context, CallActivity.ACTION_SHOW, REQUEST_SHOW)
-        if (info != null && info.phase == CallPhase.Ringing) {
-            val caller = Person.Builder().setName(info.name).setImportant(true).build()
-            return NotificationCompat.Builder(context, Notifications.CHANNEL_INCOMING)
-                .setSmallIcon(R.drawable.ic_stat_call)
-                .setContentTitle(info.name)
-                .setContentText(context.getString(R.string.call_incoming, info.accountLabel))
-                .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOngoing(true)
-                .setContentIntent(open)
-                .setFullScreenIntent(open, true)
-                .setStyle(
-                    NotificationCompat.CallStyle.forIncomingCall(
-                        caller,
-                        broadcastIntent(context, CallActionReceiver.ACTION_DECLINE, REQUEST_DECLINE),
-                        activityIntent(context, CallActivity.ACTION_ANSWER, REQUEST_ANSWER),
-                    ),
-                )
-                .build()
-        }
+        if (info != null && info.phase == CallPhase.Ringing) return incoming(context, info, R.string.call_incoming)
 
         val text = when (info?.phase) {
             CallPhase.Dialing -> R.string.call_dialing
@@ -65,6 +45,35 @@ object CallNotifications {
     fun showCall(context: Context, info: CallInfo) = Notifications.post(context, Notifications.ID_CALL, build(context, info))
 
     fun cancelCall(context: Context) = Notifications.cancel(context, Notifications.ID_CALL)
+
+    /** A call ringing while another call goes on. Its own notification, so it pops up instead of quietly replacing the call's. */
+    fun showWaiting(context: Context, info: CallInfo) =
+        Notifications.post(context, Notifications.ID_WAITING, incoming(context, info, R.string.call_waiting))
+
+    fun cancelWaiting(context: Context) = Notifications.cancel(context, Notifications.ID_WAITING)
+
+    private fun incoming(context: Context, info: CallInfo, text: Int): Notification {
+        val open = activityIntent(context, CallActivity.ACTION_SHOW, REQUEST_SHOW)
+        val caller = Person.Builder().setName(info.name).setImportant(true).build()
+        return NotificationCompat.Builder(context, Notifications.CHANNEL_INCOMING)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setContentTitle(info.name)
+            .setContentText(context.getString(text, info.accountLabel))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .setStyle(
+                NotificationCompat.CallStyle.forIncomingCall(
+                    caller,
+                    broadcastIntent(context, CallActionReceiver.ACTION_DECLINE, REQUEST_DECLINE),
+                    activityIntent(context, CallActivity.ACTION_ANSWER, REQUEST_ANSWER),
+                ),
+            )
+            .build()
+    }
 
     fun showMissed(context: Context, name: String, accountLabel: String) {
         val open = PendingIntent.getActivity(

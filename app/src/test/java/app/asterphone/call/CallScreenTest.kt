@@ -34,7 +34,7 @@ class CallScreenTest {
 
     private val events = mutableListOf<String>()
 
-    private fun show(call: CallInfo?) {
+    private fun show(call: CallInfo?, other: CallInfo? = null) {
         compose.setContent {
             AsterPhoneTheme {
                 CallScreen(
@@ -48,6 +48,9 @@ class CallScreenTest {
                     onDtmf = { events += "dtmf=$it" },
                     onClose = { events += "close" },
                     onCallAgain = { events += "again" },
+                    other = other,
+                    onHangUpAndAnswer = { events += "end+answer" },
+                    onSwap = { events += "swap" },
                 )
             }
         }
@@ -188,5 +191,52 @@ class CallScreenTest {
         compose.onNodeWithText("Call ended").assertExists()
         compose.onNodeWithText("Close").assertDoesNotExist()
         compose.onNodeWithContentDescription("Call again").assertDoesNotExist()
+    }
+
+    @Test
+    fun aWaitingCallCanBeDeclinedOrAnswered() {
+        show(Samples.connected, other = Samples.waiting)
+        compose.onNodeWithTag("waiting-call").assertExists()
+        compose.onNodeWithText("Alice Smith").assertExists()
+        compose.onNodeWithText("Incoming call · Office").assertExists()
+        // The call in progress keeps its controls.
+        compose.onNodeWithText("+1234567890").assertExists()
+        compose.onNodeWithContentDescription("Hang up").assertExists()
+        compose.onNodeWithText("Decline").performClick()
+        compose.onNodeWithText("Hold & answer").performClick()
+        compose.onNodeWithText("End call & answer").performClick()
+        assertEquals(listOf("decline", "answer", "end+answer"), events)
+    }
+
+    @Test
+    fun aWaitingCallDuringAHeldCallIsJustAnswered() {
+        show(Samples.onHold, other = Samples.waiting)
+        compose.onNodeWithText("Hold & answer").assertDoesNotExist()
+        compose.onNodeWithText("Answer").performClick()
+        assertEquals(listOf("answer"), events)
+    }
+
+    @Test
+    fun aHeldCallCanBeSwappedIn() {
+        show(Samples.waiting.copy(phase = CallPhase.Connected), other = Samples.onHold)
+        compose.onNodeWithTag("other-call").assertExists()
+        compose.onNodeWithText("On hold · 1:2", substring = true).assertExists()
+        compose.onNodeWithText("Swap").performClick()
+        compose.onNodeWithTag("other-call").performClick()
+        assertEquals(listOf("swap", "swap"), events)
+    }
+
+    @Test
+    fun anOtherCallThatIsNotHeldCannotBeSwapped() {
+        show(Samples.onHold, other = Samples.connected.copy(name = "Alice Smith"))
+        compose.onNodeWithText("On call", substring = true).assertExists()
+        compose.onNodeWithText("Swap").assertDoesNotExist()
+    }
+
+    @Test
+    fun noOtherCallCardOnceTheCallEnded() {
+        show(Samples.failed, other = Samples.waiting)
+        compose.onNodeWithTag("waiting-call").assertDoesNotExist()
+        compose.onNodeWithTag("other-call").assertDoesNotExist()
     }
 }

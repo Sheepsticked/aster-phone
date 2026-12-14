@@ -25,6 +25,7 @@ object Notifications {
     const val ID_MISSED = 2
     const val ID_STATUS = 3
     const val ID_PROBLEM = 4
+    const val ID_WAITING = 5
 
     private const val TAG = "Notifications"
 

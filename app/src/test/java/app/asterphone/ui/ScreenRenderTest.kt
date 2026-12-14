@@ -32,6 +32,7 @@ import app.asterphone.data.ContactDirectory
 import app.asterphone.data.SimLine
 import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallInfo
+import app.asterphone.sip.CallPhase
 import app.asterphone.sip.HistoryEntry
 import org.junit.Rule
 import org.junit.Test
@@ -271,6 +272,25 @@ class ScreenRenderTest {
 
     @Test fun failedCall() = render("call-failed") { SystemBars { Call(Samples.failed) } }
 
+    @Test fun waitingCall() = render("call-waiting") { SystemBars { Call(Samples.connected, other = Samples.waiting) } }
+
+    @Test fun waitingCallDark() = render("call-waiting-dark", dark = true) { SystemBars { Call(Samples.connected, other = Samples.waiting) } }
+
+    @Test
+    fun waitingCallLargeFont() = render("call-waiting-large-font", fontScale = 1.3f) {
+        SystemBars { Call(Samples.connected, other = Samples.waiting) }
+    }
+
+    @Test
+    fun twoCalls() = render("call-two-calls") {
+        SystemBars { Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold) }
+    }
+
+    @Test
+    fun twoCallsKeypad() = render("call-two-calls-keypad", before = { compose.onNodeWithContentDescription("Keypad").performClick() }) {
+        SystemBars { Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold) }
+    }
+
     @Composable
     private fun Dialer(
         accounts: List<AccountState> = Samples.accounts,
@@ -290,7 +310,7 @@ class ScreenRenderTest {
     private fun Unreachable() = AsterUnreachableScreen("http://192.0.2.10:5099/", retrying = false, onRetry = {}, onChangeAddress = {})
 
     @Composable
-    private fun Call(call: CallInfo) = CallScreen(call, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    private fun Call(call: CallInfo, other: CallInfo? = null) = CallScreen(call, {}, {}, {}, {}, {}, {}, {}, {}, {}, other = other)
 
     /** Leaves room for the status bar above and the gesture bar below, which the test window doesn't draw. */
     @Composable

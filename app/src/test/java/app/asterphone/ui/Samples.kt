@@ -53,6 +53,9 @@ object Samples {
 
     val onHold = connected.copy(phase = CallPhase.OnHold)
 
+    /** A second call ringing while [connected] goes on. */
+    val waiting = incoming.copy(name = "Alice Smith", number = "+442079460018")
+
     val failed = CallInfo(
         "999", "999", "Office", incoming = false, phase = CallPhase.Ended, connectedAt = null, muted = false, speaker = false,
         endReason = "Number not found · SIP 404 Not Found", accountId = "a1", accountExtension = "501",
