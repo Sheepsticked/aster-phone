@@ -35,7 +35,15 @@ object CallNotifications {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(open)
-            .addAction(0, context.getString(R.string.call_hang_up), broadcastIntent(context, CallActionReceiver.ACTION_HANG_UP, REQUEST_HANG_UP))
+        val hangUp = broadcastIntent(context, CallActionReceiver.ACTION_HANG_UP, REQUEST_HANG_UP)
+        // A call style keeps it at the top of the shade with Hang up showing; Android only allows that on the call
+        // service's own notification.
+        if (info != null) {
+            val caller = Person.Builder().setName(info.name).setImportant(true).build()
+            builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(caller, hangUp))
+        } else {
+            builder.addAction(0, context.getString(R.string.call_hang_up), hangUp)
+        }
         info?.connectedAt?.let { connected ->
             builder.setUsesChronometer(true).setWhen(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - connected))
         }
