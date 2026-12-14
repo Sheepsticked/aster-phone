@@ -370,9 +370,15 @@ object SipEngine {
         publishCall()
     }
 
-    /** The call in progress as it is right now, which can be ahead of [call] inside a state change. */
+    /**
+     * The call in progress as it is right now, which can be ahead of [call] inside a state change. The call service
+     * asks while the first call arrives, before this object follows it, so fall back to the Core's own list.
+     */
     @MainThread
-    fun currentCall(): CallInfo? = if (::core.isInitialized) shownCall()?.let { describe(it) } else null
+    fun currentCall(): CallInfo? {
+        if (!::core.isInitialized) return null
+        return (shownCall() ?: core.calls.firstOrNull { it.state !in FINISHED })?.let { describe(it) }
+    }
 
     /** Puts the shown call on hold, or takes it off hold; taking it off hold puts any other call on hold. */
     @MainThread
