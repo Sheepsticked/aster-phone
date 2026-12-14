@@ -50,6 +50,7 @@ import app.asterphone.data.AsterStatusSource
 import app.asterphone.data.PhoneContacts
 import app.asterphone.data.SimLine
 import app.asterphone.data.SimQuery
+import app.asterphone.sip.CallPhase
 import app.asterphone.sip.RegistrationStatus
 import app.asterphone.sip.SipEngine
 import kotlinx.coroutines.delay
@@ -215,7 +216,8 @@ fun AppRoot(
             when (tab) {
                 Tab.Dial -> DialerScreen(
                     accounts = accounts,
-                    call = call,
+                    // A call that has ended is only kept to show how it ended on the call screen.
+                    call = call?.takeIf { it.phase != CallPhase.Ended },
                     selectedAccountId = dialAccount,
                     lastDialed = history.firstOrNull { !it.incoming && it.number.isNotEmpty() }?.number,
                     onSelectAccount = SipEngine::setDialAccount,

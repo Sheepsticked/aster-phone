@@ -83,14 +83,14 @@ object SipEngine {
     private val paused = mutableSetOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val retryPaused = Runnable { resumePaused() }
-    // Calls in progress by call id, in the order they began, tracked from callbacks so they are known
+    // Calls in progress by [idOf], in the order they began, tracked from callbacks so they are known
     // before the Core lists them. A released call is removed.
-    private val calls = LinkedHashMap<String, Call>()
+    private val calls = LinkedHashMap<Long, Call>()
     // The call the user is dealing with; any other call is waiting or on hold.
-    private var focusedId: String? = null
-    private val connectedAt = mutableMapOf<String, Long>()
+    private var focusedId: Long? = null
+    private val connectedAt = mutableMapOf<Long, Long>()
     // Calls that came in during another call, for which the SIP library only beeps while that call is talking.
-    private val quiet = mutableSetOf<String>()
+    private val quiet = mutableSetOf<Long>()
     private var telecom: TelecomCalls? = null
     private lateinit var ringer: WaitingRinger
 
@@ -427,10 +427,7 @@ object SipEngine {
                         val info = describe(call)
                         CallNotifications.showMissed(context, info.name, info.accountLabel)
                     }
-                    calls.remove(id)
-                    connectedAt.remove(id)
-                    quiet.remove(id)
-                    if (focusedId == id) focusedId = null
+                    forget(id)
                 }
                 else -> Unit
             }
@@ -461,6 +458,8 @@ object SipEngine {
     }
 
     private fun publishCall() {
+        // A released call gets no more callbacks, so one still listed here would stay on screen for good.
+        calls.filterValues { it.state == Call.State.Released }.keys.forEach(::forget)
         val shown = shownCall()
         val info = shown?.let { describe(it) }
         val other = otherCallNow()?.let { describe(it) }
@@ -536,7 +535,15 @@ object SipEngine {
         return true
     }
 
-    private fun idOf(call: Call): String = call.callLog.callId.orEmpty()
+    // The SIP Call-ID is only set once the INVITE goes out, so calls are told apart by their native object.
+    private fun idOf(call: Call): Long = call.nativePointer
+
+    private fun forget(id: Long) {
+        calls.remove(id)
+        connectedAt.remove(id)
+        quiet.remove(id)
+        if (focusedId == id) focusedId = null
+    }
 
     /** A reason for outgoing calls that didn't end with a normal hang-up; incoming calls end as the user chose. */
     private fun describeEnd(call: Call): String? {
@@ -572,7 +579,7 @@ object SipEngine {
     internal fun displayName(sipName: String?, number: String): String =
         number.takeIf { it.isNotEmpty() }?.let(PhoneContacts::nameFor) ?: sipName?.takeIf { it.isNotBlank() } ?: number
 
-    private fun pick(): CallPick<String> {
+    private fun pick(): CallPick<Long> {
         val pick = pickCalls(calls.keys.toList(), focusedId) { phaseOf(calls[it]?.state) }
         // Keep the choice, so a held call stays shown after the other call ends.
         if (pick.shown != null && phaseOf(calls[pick.shown]?.state) != CallPhase.Ended) focusedId = pick.shown
