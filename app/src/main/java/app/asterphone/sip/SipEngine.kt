@@ -46,6 +46,8 @@ data class CallInfo(
     /** The account the call goes through, and its extension, when known. */
     val accountId: String? = null,
     val accountExtension: String = "",
+    /** The number an incoming call was forwarded from, when the network said so. */
+    val forwardedFrom: String? = null,
 )
 
 data class HistoryEntry(
@@ -531,7 +533,18 @@ object SipEngine {
             endReason = if (phase == CallPhase.Ended) describeEnd(call) else null,
             accountId = account?.id,
             accountExtension = account?.username.orEmpty(),
+            forwardedFrom = forwardedFrom(call, account),
         )
+    }
+
+    private fun forwardedFrom(call: Call, account: SipAccount?): String? {
+        if (call.dir != Call.Dir.Incoming) return null
+        val number = call.diversionAddress?.username?.takeIf { it.isNotEmpty() }
+            ?: historyInfoOrigin(call.remoteParams?.getCustomHeader("History-Info"))
+            ?: return null
+        // A forward to the same extension, such as a server's follow-me, says nothing new.
+        if (number == account?.username || number == call.remoteAddress.username) return null
+        return PhoneContacts.nameFor(number) ?: number
     }
 
     /** Starts following [call]; always true, for use in conditions. */
@@ -611,6 +624,22 @@ internal fun <T> pickCalls(calls: List<T>, focused: T?, phaseOf: (T) -> CallPhas
         ?: focused?.takeIf { it in calls }
         ?: calls.lastOrNull()
     return CallPick(shown, open.firstOrNull { it != shown })
+}
+
+/**
+ * The number a call was forwarded from, read from a History-Info header that lists the targets it went to in turn:
+ * the target just before the first one with a forwarding cause, or the only target listed, as Asterisk sends it.
+ * A list without causes is plain routing, not forwarding.
+ */
+internal fun historyInfoOrigin(header: String?): String? {
+    val targets = Regex("<([^>]*)>").findAll(header ?: return null).map { it.groupValues[1] }.toList()
+    val forwarded = targets.indexOfFirst { Regex("[;?&]cause=", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+    val origin = when {
+        forwarded > 0 -> targets[forwarded - 1]
+        targets.size == 1 -> targets[0]
+        else -> return null
+    }
+    return Regex("^(?:sips?|tel):([^@;?]+)").find(origin)?.groupValues?.get(1)
 }
 
 /**

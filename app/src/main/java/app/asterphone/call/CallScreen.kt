@@ -109,6 +109,15 @@ fun CallScreen(
             if (call != null && call.number.isNotEmpty() && call.number != call.name) {
                 Text(call.number, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            call?.forwardedFrom?.let {
+                Text(
+                    "Forwarded from $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("forwarded-from"),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             val failed = call?.endReason != null
             val status = statusText(call, seconds)
@@ -190,7 +199,8 @@ private fun WaitingCallCard(
         modifier = Modifier.fillMaxWidth().testTag("waiting-call"),
     ) {
         Column(Modifier.padding(16.dp)) {
-            CallerRow(waiting, listOf("Incoming call", waiting.accountLabel).filter { it.isNotEmpty() }.joinToString(" · "))
+            val kind = waiting.forwardedFrom?.let { "Forwarded from $it" } ?: "Incoming call"
+            CallerRow(waiting, listOf(kind, waiting.accountLabel).filter { it.isNotEmpty() }.joinToString(" · "))
             Spacer(Modifier.height(12.dp))
             val holds = current != null && current.phase != CallPhase.OnHold
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

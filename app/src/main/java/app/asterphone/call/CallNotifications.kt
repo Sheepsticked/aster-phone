@@ -66,7 +66,13 @@ object CallNotifications {
         return NotificationCompat.Builder(context, Notifications.CHANNEL_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(info.name)
-            .setContentText(context.getString(text, info.accountLabel))
+            .setContentText(
+                if (info.forwardedFrom != null && text == R.string.call_incoming) {
+                    context.getString(R.string.call_forwarded, info.forwardedFrom, info.accountLabel)
+                } else {
+                    context.getString(text, info.accountLabel)
+                },
+            )
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
