@@ -489,8 +489,7 @@ object SipEngine {
         _history.value = core.callLogs.sortedByDescending { it.startDate }.take(MAX_HISTORY).map { log ->
             val remote = log.remoteAddress
             val local = log.localAddress
-            val account = accounts.firstOrNull { it.username == local.username && it.host == local.domain }
-                ?: accounts.firstOrNull { it.username == local.username }
+            val account = matchAccount(accounts, local.username, local.domain)
             val number = remote.username.orEmpty()
             HistoryEntry(
                 name = displayName(remote.displayName, number),
@@ -563,9 +562,7 @@ object SipEngine {
     private fun accountFor(call: Call): SipAccount? {
         val accounts = applied.orEmpty()
         idOf(call.params.account)?.let { id -> return accounts.firstOrNull { it.id == id } }
-        // Asterisk addresses incoming calls to the registered extension, so match on that.
-        val user = call.toAddress.username
-        return accounts.firstOrNull { it.enabled && it.username == user }
+        return matchAccount(accounts.filter { it.enabled }, call.toAddress.username, call.toAddress.domain)
     }
 
     private fun idOf(account: Account?): String? {
@@ -615,6 +612,16 @@ internal fun <T> pickCalls(calls: List<T>, focused: T?, phaseOf: (T) -> CallPhas
         ?: calls.lastOrNull()
     return CallPick(shown, open.firstOrNull { it != shown })
 }
+
+/**
+ * The account a call was addressed to. A forwarded call can still be addressed to the number first dialled, so
+ * when no username matches, the only account on that server is used, and failing that the only account.
+ */
+internal fun matchAccount(accounts: List<SipAccount>, user: String?, host: String?): SipAccount? =
+    accounts.firstOrNull { it.username == user && it.host == host }
+        ?: accounts.firstOrNull { it.username == user }
+        ?: accounts.filter { it.host == host }.singleOrNull()
+        ?: accounts.singleOrNull()
 
 /**
  * Whether a new incoming call should get busy instead of ringing: there is no room for it, or another call
