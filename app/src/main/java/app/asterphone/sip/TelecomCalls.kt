@@ -23,11 +23,12 @@ import org.linphone.core.Reason
  */
 internal class TelecomCalls private constructor(private val manager: CallsManager) {
     private val scope = MainScope()
-    private val sessions = HashMap<String, Session>()
+    private val sessions = HashMap<Long, Session>()
 
     /** Mirrors a SIP call state change in Telecom. */
     fun onCallState(call: Call, state: Call.State) {
-        val id = call.callLog.callId ?: return
+        // Keyed by the native call, since the SIP Call-ID changes when the far end redirects the call.
+        val id = call.nativePointer
         val session = sessions[id]
         when {
             session == null && (state == Call.State.IncomingReceived || state == Call.State.OutgoingProgress) ->
