@@ -24,6 +24,7 @@ import org.linphone.core.Factory
 import org.linphone.core.LogLevel
 import org.linphone.core.Reason
 import org.linphone.core.RegistrationState
+import org.linphone.core.tools.AndroidPlatformHelper
 
 enum class RegistrationStatus { Off, Connecting, Registered, Failed }
 
@@ -72,6 +73,7 @@ object SipEngine {
     private val RINGING = setOf(Call.State.IncomingReceived, Call.State.IncomingEarlyMedia)
     private const val PAUSED_RETRY_MILLIS = 60 * 60 * 1000L
     private const val MAX_CALLS = 2
+    private const val NETWORK_RECHECK_MILLIS = 30_000L
 
     // Only ever the application context, which lives as long as the process.
     @SuppressLint("StaticFieldLeak")
@@ -85,6 +87,7 @@ object SipEngine {
     private val paused = mutableSetOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val retryPaused = Runnable { resumePaused() }
+    private val recheckNetwork = Runnable { recoverNetwork() }
     // Calls in progress by [idOf], in the order they began, tracked from callbacks so they are known
     // before the Core lists them. A released call is removed.
     private val calls = LinkedHashMap<Long, Call>()
@@ -149,16 +152,30 @@ object SipEngine {
      * The SIP library only reconnects when the network type changes, which misses Wi-Fi to Wi-Fi moves and
      * any change under a VPN. Reconnect on every address change so the server learns the new address at once.
      */
-    private fun onNetworkChanged() {
+    private fun onNetworkChanged(moved: Boolean) {
         if (linked.isEmpty()) return
-        resumePaused()
-        if (core.callsNb == 0) {
-            // Rebuilds the SIP sockets on the new network and registers again from there.
-            core.isNetworkReachable = false
-            core.isNetworkReachable = true
-        } else {
-            core.refreshRegisters()
+        if (moved) {
+            resumePaused()
+            if (core.callsNb == 0) {
+                // Rebuilds the SIP sockets on the new network and registers again from there.
+                core.isNetworkReachable = false
+                core.isNetworkReachable = true
+            } else {
+                core.refreshRegisters()
+            }
         }
+        recoverNetwork()
+    }
+
+    /**
+     * Linphone's Android helper can mark the network down after one failed background check and never look again
+     * while the network stays the same. While it thinks the network is down, ask it to look again now and every 30 s.
+     */
+    private fun recoverNetwork() {
+        handler.removeCallbacks(recheckNetwork)
+        if (linked.isEmpty() || core.isNetworkReachable) return
+        if (AndroidPlatformHelper.isReady()) AndroidPlatformHelper.instance().updateNetworkReachability()
+        handler.postDelayed(recheckNetwork, NETWORK_RECHECK_MILLIS)
     }
 
     private fun configure(core: Core) {
@@ -222,6 +239,7 @@ object SipEngine {
         publishAccounts()
         loadHistory()
         syncKeepAlive()
+        recoverNetwork()
     }
 
     /** Shows names from the phone's contacts, which load after the Core starts and can change at any time. */
@@ -261,6 +279,7 @@ object SipEngine {
     @MainThread
     fun refreshRegistrations() {
         if (!::core.isInitialized) return
+        recoverNetwork()
         // Paused accounts register on their own once resumed.
         val resumed = paused.toSet()
         resumePaused()
@@ -443,6 +462,12 @@ object SipEngine {
         }
 
         override fun onCallLogUpdated(core: Core, callLog: CallLog) = loadHistory()
+
+        override fun onNetworkReachable(core: Core, reachable: Boolean) {
+            // A real outage usually ends with a network change the SIP library sees itself; this is the fallback.
+            handler.removeCallbacks(recheckNetwork)
+            if (!reachable) handler.postDelayed(recheckNetwork, NETWORK_RECHECK_MILLIS)
+        }
 
         override fun onAudioDeviceChanged(core: Core, audioDevice: AudioDevice) = publishCall()
     }
