@@ -42,7 +42,13 @@ class CallActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        handle(intent)
+        if (savedInstanceState == null) {
+            handle(intent)
+        } else {
+            // Recreated, as after a rotation: the intent was dealt with before, but a permission answer may still come.
+            answerAfterPermission = savedInstanceState.getBoolean(STATE_ANSWER)
+            endCurrentOnAnswer = savedInstanceState.getBoolean(STATE_END_CURRENT)
+        }
         setContent {
             AsterPhoneTheme {
                 val call by SipEngine.call.collectAsStateWithLifecycle()
@@ -82,6 +88,12 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_ANSWER, answerAfterPermission)
+        outState.putBoolean(STATE_END_CURRENT, endCurrentOnAnswer)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -95,7 +107,7 @@ class CallActivity : ComponentActivity() {
     /** Calls the number of a failed call again through the same account. */
     private fun callAgain(call: CallInfo) {
         val accountId = call.accountId
-        val error = if (accountId == null) "Choose an account" else SipEngine.dial(accountId, call.number)
+        val error = if (accountId == null) "Choose an account" else SipEngine.dial(accountId, call.number + call.tones)
         if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
     }
 
@@ -137,6 +149,8 @@ class CallActivity : ComponentActivity() {
     companion object {
         const val ACTION_SHOW = "app.asterphone.action.SHOW_CALL"
         const val ACTION_ANSWER = "app.asterphone.action.ANSWER"
+        private const val STATE_ANSWER = "answer_after_permission"
+        private const val STATE_END_CURRENT = "end_current_on_answer"
         private const val ENDED_SCREEN_MILLIS = 1200L
         private const val FAILED_SCREEN_MILLIS = 10_000L
         private const val MAX_CALL_MILLIS = 4 * 60 * 60 * 1000L

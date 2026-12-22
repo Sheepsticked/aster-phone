@@ -3,6 +3,7 @@ package app.asterphone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -65,20 +66,26 @@ object Notifications {
 
     /** Posts [notification] if the user allows notifications; failures are logged, never thrown. */
     @SuppressLint("MissingPermission")
-    fun post(context: Context, id: Int, notification: Notification) {
+    fun post(context: Context, id: Int, notification: Notification, tag: String? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
         try {
-            NotificationManagerCompat.from(context).notify(id, notification)
+            NotificationManagerCompat.from(context).notify(tag, id, notification)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Can't post notification $id", e)
         }
     }
 
     fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+
+    /** Takes down every missed call notification; each call has its own. */
+    fun cancelMissed(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications.filter { it.id == ID_MISSED }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     /** Whether the user turned off the background service notification, which Android otherwise always shows. */
     fun isStatusHidden(context: Context): Boolean =

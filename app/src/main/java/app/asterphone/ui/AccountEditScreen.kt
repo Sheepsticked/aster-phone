@@ -77,12 +77,17 @@ fun AccountEditScreen(
     }
 
     fun save() {
+        host = host.removePrefix("sip:")
+        SipAccount.splitPort(host)?.let { (name, typedPort) ->
+            host = name
+            port = typedPort.toString()
+        }
         val account = SipAccount(
             id = id,
             name = name.trim(),
             username = username,
             password = password,
-            host = host.removePrefix("sip:"),
+            host = host,
             port = port.toIntOrNull() ?: 0,
             transport = transport,
             expirySeconds = expiry.toIntOrNull() ?: 0,

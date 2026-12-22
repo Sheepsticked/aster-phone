@@ -69,6 +69,7 @@ class DebugCommands : BroadcastReceiver() {
             }
             "$PREFIX.REGISTER" -> SipEngine.refreshRegistrations()
             "$PREFIX.STATE" -> Unit
+            "$PREFIX.HISTORY" -> SipEngine.history.value.take(intent.getIntExtra("count", 5)).forEach { Log.i(TAG, "history=$it") }
             // Logs counts only, never names or numbers.
             "$PREFIX.CONTACTS" -> {
                 val started = SystemClock.elapsedRealtime()

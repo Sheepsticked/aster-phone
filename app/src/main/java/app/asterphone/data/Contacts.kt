@@ -2,7 +2,8 @@ package app.asterphone.data
 
 /** A phone number from the phone's contacts. [type] is its label, such as "Mobile". */
 data class PhoneContact(val name: String, val number: String, val type: String = "") {
-    internal val digits: String = number.filter { it.isDigit() }
+    // Without the tones some contacts have after a pause, as in "600,,12".
+    internal val digits: String = beforePause(number).filter { it.isDigit() }
 }
 
 /** A contact matching the typed digits. [numberRange] marks the matching characters of its number. */
@@ -15,7 +16,7 @@ class ContactDirectory(val contacts: List<PhoneContact>) {
 
     /** The contact name for a caller's [number], or null if no contact has it. */
     fun nameFor(number: String): String? {
-        val digits = number.filter { it.isDigit() }
+        val digits = beforePause(number).filter { it.isDigit() }
         if (digits.isEmpty()) return null
         return byTail[digits.takeLast(MIN_MATCH)]?.firstOrNull { sameNumber(it.number, number) }?.name
     }
@@ -25,7 +26,7 @@ class ContactDirectory(val contacts: List<PhoneContact>) {
      * with the digits, then the rest.
      */
     fun search(typed: String): List<ContactMatch> {
-        val query = typed.filter { it.isDigit() }
+        val query = beforePause(typed).filter { it.isDigit() }
         if (query.length < MIN_QUERY) return emptyList()
         return contacts.mapNotNull { contact -> rank(contact, query) }.sortedBy { it.first }.map { it.second }
     }
@@ -69,18 +70,20 @@ class ContactDirectory(val contacts: List<PhoneContact>) {
         fun sameNumber(a: String, b: String): Boolean {
             val x = national(a)
             val y = national(b)
-            if (x.length < MIN_MATCH || y.length < MIN_MATCH) return a.filter { it.isDigit() } == b.filter { it.isDigit() }
+            if (x.length < MIN_MATCH || y.length < MIN_MATCH) return beforePause(a).filter { it.isDigit() } == beforePause(b).filter { it.isDigit() }
             return if (x.length >= y.length) x.endsWith(y) else y.endsWith(x)
         }
 
         // The digits without a leading trunk prefix; international numbers keep their country code.
         private fun national(number: String): String {
-            val digits = number.filter { it.isDigit() }
+            val digits = beforePause(number).filter { it.isDigit() }
             val international = number.trimStart().startsWith("+")
             return if (!international && digits.length > MIN_MATCH && digits[0] in TRUNK_PREFIXES) digits.substring(1) else digits
         }
     }
 }
+
+private fun beforePause(number: String): String = number.takeWhile { it !in SipAccount.PAUSES }
 
 /** The characters of [number] spanned by [length] digits from digit [from], with any formatting between them. */
 private fun PhoneContact.numberChars(from: Int, length: Int): IntRange {

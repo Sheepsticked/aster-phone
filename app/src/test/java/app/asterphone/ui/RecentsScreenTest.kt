@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.asterphone.sip.AccountState
+import app.asterphone.sip.CallOutcome
 import app.asterphone.sip.HistoryEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -118,6 +119,31 @@ class RecentsScreenTest {
         compose.onNodeWithText("Copy number").performClick()
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
         assertEquals("502", clipboard.primaryClip?.getItemAt(0)?.text)
+    }
+
+    @Test
+    fun saysHowACallNobodyAnsweredHereEnded() {
+        val now = System.currentTimeMillis()
+        val call = HistoryEntry("700", "700", "a1", "Office", incoming = true, missed = false, startMillis = now, durationSeconds = 0)
+        show(
+            listOf(
+                call.copy(outcome = CallOutcome.Declined),
+                call.copy(outcome = CallOutcome.AnsweredElsewhere, forwardedFrom = "5550199"),
+                call.copy(outcome = CallOutcome.Busy, missed = true),
+            ),
+        )
+        compose.onNodeWithText("Declined", substring = true).assertExists()
+        compose.onNodeWithText("Answered on another phone · Forwarded from 5550199", substring = true).assertExists()
+        compose.onNodeWithText("Missed while busy", substring = true).assertExists()
+        assertEquals(1, compose.onAllNodesWithContentDescription("Missed call").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun callingBackRepeatsTheTonesDialledAfterTheNumber() {
+        val call = HistoryEntry("Desk", "600", "a1", "Office", incoming = false, missed = false, startMillis = System.currentTimeMillis(), durationSeconds = 5, tones = ",,12")
+        show(listOf(call))
+        compose.onNodeWithContentDescription("Call back").performClick()
+        assertEquals(listOf("a1" to "600,,12"), calls)
     }
 
     @Test

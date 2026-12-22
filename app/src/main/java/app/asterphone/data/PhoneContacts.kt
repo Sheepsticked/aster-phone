@@ -101,6 +101,6 @@ object PhoneContacts {
             }
         }
         // The same number often comes from several linked accounts.
-        return contacts.distinctBy { it.name to it.digits }
+        return contacts.distinctBy { it.name to it.number.filter { char -> char.isDigit() || char in SipAccount.PAUSES } }
     }
 }

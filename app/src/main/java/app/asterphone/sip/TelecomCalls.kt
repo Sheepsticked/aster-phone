@@ -57,7 +57,7 @@ internal class TelecomCalls private constructor(private val manager: CallsManage
                     onAnswer = { onMain { if (call.state.isRinging()) SipEngine.answer() } },
                     onDisconnect = { onMain { if (call.state.isRinging()) call.decline(Reason.Declined) else if (call.state !in GONE) call.terminate() } },
                     onSetActive = { onMain { if (call.state == Call.State.Paused) call.resume() } },
-                    onSetInactive = { onMain { if (call.state == Call.State.StreamsRunning) call.pause() } },
+                    onSetInactive = { onMain { if (call.state in SipEngine.HOLDABLE) call.pause() } },
                 ) {
                     session.control = this
                     session.sync(call.state)

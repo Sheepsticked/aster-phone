@@ -128,8 +128,8 @@ fun AppRoot(
             onTabHandled()
         }
     }
-    LaunchedEffect(tab) {
-        if (tab == Tab.Recents) Notifications.cancel(context, Notifications.ID_MISSED)
+    LaunchedEffect(tab, foreground) {
+        if (tab == Tab.Recents && foreground) Notifications.cancelMissed(context)
     }
 
     val startCall: (String, String) -> Unit = { accountId, number ->
@@ -219,7 +219,7 @@ fun AppRoot(
                     // A call that has ended is only kept to show how it ended on the call screen.
                     call = call?.takeIf { it.phase != CallPhase.Ended },
                     selectedAccountId = dialAccount,
-                    lastDialed = history.firstOrNull { !it.incoming && it.number.isNotEmpty() }?.number,
+                    lastDialed = history.firstOrNull { !it.incoming && it.number.isNotEmpty() }?.dialString,
                     onSelectAccount = SipEngine::setDialAccount,
                     onDial = dial,
                     onOpenCall = onOpenCall,

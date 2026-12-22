@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.linphone.core.Account
+import org.linphone.core.Address
 import org.linphone.core.AudioDevice
 import org.linphone.core.Call
 import org.linphone.core.CallLog
@@ -49,7 +50,12 @@ data class CallInfo(
     val accountExtension: String = "",
     /** The number an incoming call was forwarded from, when the network said so. */
     val forwardedFrom: String? = null,
+    /** Pauses and tones to send once the call is answered, such as ",,12". */
+    val tones: String = "",
 )
+
+/** How an incoming call ended when nobody answered it here, other than being missed while it rang. */
+enum class CallOutcome { Busy, Declined, AnsweredElsewhere, DeclinedElsewhere }
 
 data class HistoryEntry(
     val name: String,
@@ -60,7 +66,15 @@ data class HistoryEntry(
     val missed: Boolean,
     val startMillis: Long,
     val durationSeconds: Int,
-)
+    val outcome: CallOutcome? = null,
+    /** The number, or its contact's name, an incoming call was forwarded from. */
+    val forwardedFrom: String? = null,
+    /** Pauses and tones that were dialled after the number. */
+    val tones: String = "",
+) {
+    /** What to dial to repeat the call. */
+    val dialString: String get() = number + tones
+}
 
 /** Owns the single Linphone Core. Call everything on the main thread, which is where the Core runs. */
 object SipEngine {
@@ -71,8 +85,14 @@ object SipEngine {
     private val AUDIO_CODECS = setOf("PCMU", "PCMA", "telephone-event")
     private val FINISHED = setOf(Call.State.End, Call.State.Error, Call.State.Released)
     private val RINGING = setOf(Call.State.IncomingReceived, Call.State.IncomingEarlyMedia)
+    // A call the far end put on hold can still be put on hold here.
+    internal val HOLDABLE = setOf(Call.State.StreamsRunning, Call.State.PausedByRemote)
     private const val PAUSED_RETRY_MILLIS = 60 * 60 * 1000L
-    private const val MAX_CALLS = 2
+    // Above the two calls the app handles, so that further callers reach turnAway instead of being refused unseen.
+    private const val MAX_CALLS = 4
+    private const val PAUSE_MILLIS = 2_000L
+    private const val TONE_MILLIS = 400L
+    private const val TRANSFER_GRACE_MILLIS = 1_000L
     private const val NETWORK_RECHECK_MILLIS = 30_000L
 
     // Only ever the application context, which lives as long as the process.
@@ -96,6 +116,10 @@ object SipEngine {
     private val connectedAt = mutableMapOf<Long, Long>()
     // Calls that came in during another call, for which the SIP library only beeps while that call is talking.
     private val quiet = mutableSetOf<Long>()
+    // The SIP Call-ID last seen for each call; it changes when the far end redirects the call.
+    private val sipIds = mutableMapOf<Long, String>()
+    private val tones = mutableMapOf<Long, String>()
+    private lateinit var notes: CallNotes
     private var telecom: TelecomCalls? = null
     private lateinit var ringer: WaitingRinger
 
@@ -142,8 +166,10 @@ object SipEngine {
         ringer = WaitingRinger(context)
         // Telecom takes audio focus for its calls, so the SIP library must not compete for it.
         if (telecom != null) core.config.setBool("audio", "android_disable_audio_focus_requests", true)
+        notes = CallNotes(context)
         core.addListener(listener)
         core.start()
+        notes.prune(core.callLogs.mapNotNull { it.callId }.toSet())
         loadHistory()
         NetworkWatcher(context, ::onNetworkChanged).start()
     }
@@ -189,7 +215,6 @@ object SipEngine {
         core.isIpv6Enabled = false
         core.isNativeRingingEnabled = true
         core.isVibrationOnIncomingCallEnabled = true
-        // One call to talk on and one waiting or on hold; further callers get busy.
         core.setMaxCalls(MAX_CALLS)
         core.setUseRfc2833ForDtmf(true)
         core.setUseInfoForDtmf(false)
@@ -320,6 +345,8 @@ object SipEngine {
         val call = core.inviteAddressWithParams(address, params) ?: return "The call didn't start"
         follow(call)
         focusedId = idOf(call)
+        SipAccount.tonesIn(number).takeIf { it.isNotEmpty() }?.let { tones[idOf(call)] = it }
+        writeNote(call)
         publishCall()
         return null
     }
@@ -405,7 +432,7 @@ object SipEngine {
     @MainThread
     fun setHeld(held: Boolean) {
         val call = shownCall() ?: return
-        if (held && call.state == Call.State.StreamsRunning) call.pause()
+        if (held && call.state in HOLDABLE) call.pause()
         if (!held && call.state == Call.State.Paused) call.resume()
     }
 
@@ -432,28 +459,34 @@ object SipEngine {
             val id = idOf(call)
             if (state == Call.State.IncomingReceived && id !in calls && turnAway(calls.values.map { phaseOf(it.state) })) {
                 // Not followed, so neither Telecom nor the screen hears of it.
+                val copy = isCopyOfRinging(call.remoteAddress, accountFor(call))
+                writeNote(call, busy = !copy, hidden = copy)
                 call.decline(Reason.Busy)
+                if (!copy) notifyMissed(call)
                 return
             }
             val followed = id in calls || (state != null && state !in FINISHED && follow(call))
             if (state != null && followed) telecom?.onCallState(call, state)
+            if (followed) writeNote(call)
             when (state) {
                 Call.State.IncomingReceived -> {
                     // The SIP library rings only for a call that comes when there is no other.
                     if (core.callsNb > 1) quiet += id
                     if (calls.values.count { it.state !in FINISHED } == 1) _ended.value = null
                 }
-                Call.State.Connected -> connectedAt.getOrPut(id) { SystemClock.elapsedRealtime() }
+                Call.State.Connected -> {
+                    connectedAt.getOrPut(id) { SystemClock.elapsedRealtime() }
+                    tones[id]?.let { sendTones(id, it) }
+                    endTransferred(call)
+                }
                 // A call the user brings back, or one Telecom resumes, becomes the one shown.
                 Call.State.Resuming, Call.State.StreamsRunning -> if (followed) focusedId = id
                 Call.State.End, Call.State.Error -> if (followed && calls.values.none { it.state !in FINISHED }) {
                     _ended.value = describe(call)
                 }
                 Call.State.Released -> {
-                    if (call.callLog.status == Call.Status.Missed) {
-                        val info = describe(call)
-                        CallNotifications.showMissed(context, info.name, info.accountLabel)
-                    }
+                    val note = notes[call.callLog.callId]
+                    if (call.callLog.status == Call.Status.Missed && note?.busy != true && note?.hidden != true) notifyMissed(call)
                     forget(id)
                 }
                 else -> Unit
@@ -461,7 +494,10 @@ object SipEngine {
             publishCall()
         }
 
-        override fun onCallLogUpdated(core: Core, callLog: CallLog) = loadHistory()
+        override fun onCallLogUpdated(core: Core, callLog: CallLog) {
+            noteRefused(callLog)
+            loadHistory()
+        }
 
         override fun onNetworkReachable(core: Core, reachable: Boolean) {
             // A real outage usually ends with a network change the SIP library sees itself; this is the fallback.
@@ -513,22 +549,94 @@ object SipEngine {
 
     private fun loadHistory() {
         val accounts = applied.orEmpty()
-        _history.value = core.callLogs.sortedByDescending { it.startDate }.take(MAX_HISTORY).map { log ->
+        // Until the log is read afresh, a redirected call can be in it twice under its last Call-ID.
+        val logs = core.callLogs.filter { notes[it.callId]?.hidden != true }
+            .distinctBy { log -> log.callId?.takeIf { it.isNotEmpty() } ?: log }
+        _history.value = logs.sortedByDescending { it.startDate }.take(MAX_HISTORY).map { log ->
             val remote = log.remoteAddress
             val local = log.localAddress
-            val account = matchAccount(accounts, local.username, local.domain)
-            val number = remote.username.orEmpty()
+            val note = notes[log.callId]
+            val incoming = log.dir == Call.Dir.Incoming
+            val account = if (note != null) {
+                accounts.firstOrNull { it.id == note.accountId }
+            } else {
+                accountWithoutNote(accounts, local.username, local.domain, incoming)
+            }
+            val number = numberOf(remote)
+            val outcome = if (incoming) outcomeOf(log.status, note?.busy == true) else null
             HistoryEntry(
                 name = displayName(remote.displayName, number),
                 number = number,
                 accountId = account?.id,
-                accountLabel = account?.label.orEmpty(),
-                incoming = log.dir == Call.Dir.Incoming,
-                missed = log.status == Call.Status.Missed,
+                // A deleted account keeps the name it had.
+                accountLabel = account?.label ?: note?.accountLabel.orEmpty(),
+                incoming = incoming,
+                missed = log.status == Call.Status.Missed || outcome == CallOutcome.Busy,
                 startMillis = log.startDate * 1000,
                 durationSeconds = log.duration,
+                outcome = outcome,
+                forwardedFrom = note?.forwardedFrom?.let { PhoneContacts.nameFor(it) ?: it },
+                tones = note?.tones.orEmpty(),
             )
         }
+    }
+
+    /** Keeps what the call log lacks about [call]. A flag stays once set, and so does the account the call began with. */
+    private fun writeNote(call: Call, busy: Boolean = false, hidden: Boolean = false) {
+        val sipId = call.callLog.callId?.takeIf { it.isNotEmpty() } ?: return
+        val id = idOf(call)
+        val earlier = sipIds.put(id, sipId)?.takeIf { it != sipId }
+        val old = notes[sipId] ?: notes[earlier]
+        val account = if (old == null) accountFor(call) else null
+        val base = old ?: CallNote(account?.id, account?.label.orEmpty(), forwardedNumber(call, account))
+        // A call the far end transferred here goes on as another call, which nobody dialled.
+        val note = base.copy(
+            tones = tones[id] ?: base.tones,
+            busy = base.busy || busy,
+            hidden = base.hidden || hidden || call.transfererCall != null,
+        )
+        // The log has the call once for each number a redirect took it to; only the last one counts.
+        if (earlier != null) notes[earlier] = base.copy(hidden = true)
+        if (earlier == null && notes[sipId] == note) return
+        notes[sipId] = note
+        loadHistory()
+    }
+
+    /** Keeps a note of a call the SIP library refused by itself, as it does when the same caller is already ringing. */
+    private fun noteRefused(log: CallLog) {
+        val sipId = log.callId?.takeIf { it.isNotEmpty() } ?: return
+        if (log.dir != Call.Dir.Incoming || log.status != Call.Status.EarlyAborted || notes[sipId] != null) return
+        val account = accountWithoutNote(applied.orEmpty(), log.localAddress.username, log.localAddress.domain, incoming = true)
+        val copy = isCopyOfRinging(log.remoteAddress, account)
+        notes[sipId] = CallNote(account?.id, account?.label.orEmpty(), busy = !copy, hidden = copy)
+    }
+
+    /** Whether [caller] already rings on an account other than [account], as when a server rings several extensions at once. */
+    private fun isCopyOfRinging(caller: Address, account: SipAccount?): Boolean {
+        val number = numberOf(caller).ifEmpty { return false }
+        return calls.values.any { it.state in RINGING && numberOf(it.remoteAddress) == number && accountFor(it)?.id != account?.id }
+    }
+
+    private fun notifyMissed(call: Call) {
+        val info = describe(call)
+        CallNotifications.showMissed(context, call.callLog.callId, info.name, info.accountLabel, info.forwardedFrom)
+    }
+
+    /** Sends [keys] one by one while the call lasts, waiting at each comma or semicolon and while the call is on hold. */
+    private fun sendTones(id: Long, keys: String) {
+        val call = calls[id]?.takeIf { it.state !in FINISHED } ?: return
+        val key = keys.firstOrNull() ?: return
+        val ready = call.state == Call.State.StreamsRunning
+        val pause = key in SipAccount.PAUSES
+        if (ready && !pause) call.sendDtmf(key)
+        handler.postDelayed({ sendTones(id, if (ready) keys.drop(1) else keys) }, if (ready && pause) PAUSE_MILLIS else TONE_MILLIS)
+    }
+
+    /** Ends the call that was transferred to [call], in case the far end leaves that to this side. */
+    private fun endTransferred(call: Call) {
+        val from = call.transfererCall?.let(::idOf) ?: return
+        // The far end is told first that the transfer worked.
+        handler.postDelayed({ calls[from]?.takeIf { it.state !in FINISHED }?.terminate() }, TRANSFER_GRACE_MILLIS)
     }
 
     private fun phaseOf(state: Call.State?): CallPhase = when (state) {
@@ -542,8 +650,8 @@ object SipEngine {
 
     private fun describe(call: Call): CallInfo {
         val remote = call.remoteAddress
-        val number = remote.username.orEmpty()
-        val name = displayName(remote.displayName, number).ifEmpty { remote.asStringUriOnly() }
+        val number = numberOf(remote)
+        val name = displayName(remote.displayName, number).ifEmpty { if (isWithheld(remote.username, remote.domain)) "Unknown" else remote.asStringUriOnly() }
         val phase = phaseOf(call.state)
         val account = accountFor(call)
         return CallInfo(
@@ -558,18 +666,22 @@ object SipEngine {
             endReason = if (phase == CallPhase.Ended) describeEnd(call) else null,
             accountId = account?.id,
             accountExtension = account?.username.orEmpty(),
-            forwardedFrom = forwardedFrom(call, account),
+            forwardedFrom = forwardedNumber(call, account)?.let { PhoneContacts.nameFor(it) ?: it },
+            tones = tones[idOf(call)].orEmpty(),
         )
     }
 
-    private fun forwardedFrom(call: Call, account: SipAccount?): String? {
+    /** The caller's or called number, or an empty string when the caller withheld it. */
+    private fun numberOf(address: Address): String =
+        if (isWithheld(address.username, address.domain)) "" else address.username.orEmpty()
+
+    private fun forwardedNumber(call: Call, account: SipAccount?): String? {
         if (call.dir != Call.Dir.Incoming) return null
         val number = call.diversionAddress?.username?.takeIf { it.isNotEmpty() }
             ?: historyInfoOrigin(call.remoteParams?.getCustomHeader("History-Info"))
             ?: return null
         // A forward to the same extension, such as a server's follow-me, says nothing new.
-        if (number == account?.username || number == call.remoteAddress.username) return null
-        return PhoneContacts.nameFor(number) ?: number
+        return number.takeIf { it != account?.username && it != call.remoteAddress.username }
     }
 
     /** Starts following [call]; always true, for use in conditions. */
@@ -585,6 +697,8 @@ object SipEngine {
         calls.remove(id)
         connectedAt.remove(id)
         quiet.remove(id)
+        sipIds.remove(id)
+        tones.remove(id)
         if (focusedId == id) focusedId = null
     }
 
@@ -676,6 +790,28 @@ internal fun matchAccount(accounts: List<SipAccount>, user: String?, host: Strin
         ?: accounts.firstOrNull { it.username == user }
         ?: accounts.filter { it.host == host }.singleOrNull()
         ?: accounts.singleOrNull()
+
+/**
+ * The account of a logged call that has no note. Only a sure match counts: calls out carry the account's own address,
+ * while calls in are often addressed to the phone's address, where the username alone has to do.
+ */
+internal fun accountWithoutNote(accounts: List<SipAccount>, user: String?, host: String?, incoming: Boolean): SipAccount? =
+    accounts.firstOrNull { it.username == user && it.host == host }
+        ?: if (incoming) accounts.filter { it.username == user }.singleOrNull() else null
+
+/** How an incoming call ended when it was neither answered here nor simply missed, else null. */
+internal fun outcomeOf(status: Call.Status?, busy: Boolean): CallOutcome? = when {
+    // The SIP library logs a caller it refused by itself as aborted early.
+    busy || status == Call.Status.EarlyAborted -> CallOutcome.Busy
+    status == Call.Status.Declined -> CallOutcome.Declined
+    status == Call.Status.AcceptedElsewhere -> CallOutcome.AnsweredElsewhere
+    status == Call.Status.DeclinedElsewhere -> CallOutcome.DeclinedElsewhere
+    else -> null
+}
+
+/** Whether a SIP address stands for a caller who hides their number. */
+internal fun isWithheld(user: String?, host: String?): Boolean =
+    user.equals("anonymous", ignoreCase = true) || host.equals("anonymous.invalid", ignoreCase = true)
 
 /**
  * Whether a new incoming call should get busy instead of ringing: there is no room for it, or another call

@@ -27,6 +27,16 @@ class MatchAccountTest {
     fun aForwardedCallGoesToTheOnlyAccount() = assertEquals(office, matchAccount(listOf(office), "+1234567890", "127.0.0.1"))
 
     @Test
+    fun aLoggedCallWithoutANoteOnlyGetsAnAccountThatSurelyFits() {
+        val all = listOf(office, line, home)
+        assertEquals(home, accountWithoutNote(all, "501", "sip.example.com", incoming = false))
+        assertEquals(line, accountWithoutNote(all, "502", "198.51.100.1", incoming = true))
+        assertNull("two servers have a 501", accountWithoutNote(all, "501", "198.51.100.1", incoming = true))
+        assertNull("the account that called is gone", accountWithoutNote(listOf(home), "501", "192.0.2.10", incoming = false))
+        assertNull("the only account isn't the one", accountWithoutNote(listOf(line), "501", "192.0.2.10", incoming = true))
+    }
+
+    @Test
     fun anUnclearCallMatchesNothing() {
         assertNull(matchAccount(listOf(office, line), "+1234567890", "192.0.2.10"))
         assertNull(matchAccount(listOf(office, line), "+1234567890", null))

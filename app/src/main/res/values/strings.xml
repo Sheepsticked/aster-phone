@@ -27,4 +27,5 @@
     <string name="call_hang_up">Hang up</string>
     <string name="call_missed_title">Missed call</string>
     <string name="call_missed_text">%1$s · %2$s</string>
+    <string name="call_missed_forwarded">%1$s · Forwarded from %2$s · %3$s</string>
 </resources>

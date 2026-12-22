@@ -61,7 +61,10 @@ SIP softphone.
 - Names from the phone's contacts on calls, notifications and call history. While a number is typed, the
   dialer suggests contacts whose number contains the typed digits; the Contacts button
   next to Call opens the phone's contact picker. Contacts are read on the phone only and never sent anywhere
-- Call history: tapping an entry puts its number in the dialer, with the account it used when that is still on;
+- A number can carry tones to send once the call is answered, as in `600,,12`: each comma or semicolon waits two
+  seconds
+- Call history shows calls declined, answered on another phone or missed while busy, and the number a call was
+  forwarded from. Tapping an entry puts its number in the dialer, with the account it used when that is still on;
   the phone icon calls back at once through the same account
 - An Aster tab with the Aster web panel, and a dialer line with the SIM the selected account calls out
   through. See [Aster tab](#aster-tab)

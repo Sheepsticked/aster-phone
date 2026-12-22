@@ -71,6 +71,16 @@ class AccountEditScreenTest {
     }
 
     @Test
+    fun aPortTypedWithTheServerMovesToThePortField() {
+        show()
+        field("Extension / username").performTextReplacement("501")
+        field("Password").performTextReplacement("secret")
+        field("Server").performTextReplacement("192.0.2.10:5080")
+        submit()
+        assertEquals("192.0.2.10" to 5080, saved?.let { it.host to it.port })
+    }
+
+    @Test
     fun typingInAFieldClearsItsMessage() {
         show()
         submit()

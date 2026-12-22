@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContactsTest {
+    @Test
+    fun aNumberSavedWithTonesStillNamesItsCaller() {
+        val directory = ContactDirectory(listOf(PhoneContact("Desk", "600,,12"), PhoneContact("Support", "+44 20 7946 0018;34")))
+        assertEquals("Desk", directory.nameFor("600"))
+        assertEquals("Support", directory.nameFor("02079460018"))
+        assertEquals("Desk", directory.search("600,,12").first().contact.name)
+    }
+
     // Numbers from ranges reserved for fiction and documentation.
     private val alice = PhoneContact("Alice Smith", "+44 20 7946 0018", "Mobile")
     private val bob = PhoneContact("Bob Jones", "+1 202-555-0143", "Work")

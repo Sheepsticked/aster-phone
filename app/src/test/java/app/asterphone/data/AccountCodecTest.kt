@@ -17,14 +17,33 @@ class AccountCodecTest {
 
     @Test
     fun roundTripsAllFields() {
-        assertEquals(accounts, AccountCodec.decode(AccountCodec.encode(accounts, seal), open))
+        assertEquals(accounts, AccountCodec.decode(AccountCodec.encode(accounts, seal = seal), open))
     }
 
     @Test
     fun neverStoresPasswordsInPlainText() {
-        val json = AccountCodec.encode(accounts, seal)
+        val json = AccountCodec.encode(accounts, seal = seal)
         assertFalse(json.contains("first-secret"))
         assertFalse(json.contains("second-secret"))
+    }
+
+    @Test
+    fun aPasswordThatCannotBeOpenedKeepsItsSealedForm() {
+        val stored = AccountCodec.encode(accounts, seal = seal)
+        val locked = AccountCodec.decode(stored) { "" }
+        val changed = locked.map { it.copy(enabled = false) }
+        val saved = AccountCodec.encode(changed, stored, { "" }, seal)
+        assertEquals(accounts.map { it.copy(enabled = false) }, AccountCodec.decode(saved, open))
+    }
+
+    @Test
+    fun onlyAChangedPasswordIsSealedAgain() {
+        val stored = AccountCodec.encode(accounts, seal = seal)
+        val sealed = mutableListOf<String>()
+        val changed = listOf(accounts[0].copy(password = "new-secret"), accounts[1])
+        val saved = AccountCodec.encode(changed, stored, open) { seal(it).also { _ -> sealed += it } }
+        assertEquals(listOf("new-secret"), sealed)
+        assertEquals(changed, AccountCodec.decode(saved, open))
     }
 
     @Test

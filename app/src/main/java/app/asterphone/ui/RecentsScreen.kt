@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.asterphone.R
 import app.asterphone.sip.AccountState
+import app.asterphone.sip.CallOutcome
 import app.asterphone.sip.HistoryEntry
 import java.time.Instant
 import java.time.LocalDate
@@ -93,11 +94,11 @@ fun RecentsScreen(
                 RecentRow(
                     context = context,
                     entry = entry,
-                    onOpen = if (callable) ({ onOpenInDialer(sameAccount, entry.number) }) else null,
-                    onCall = accountId?.takeIf { callable }?.let { { onCallBack(it, entry.number) } },
+                    onOpen = if (callable) ({ onOpenInDialer(sameAccount, entry.dialString) }) else null,
+                    onCall = accountId?.takeIf { callable }?.let { { onCallBack(it, entry.dialString) } },
                     // Other accounts to call back through, for the menu.
                     others = if (callable) enabled.filter { it.account.id != accountId } else emptyList(),
-                    onCallVia = { onCallBack(it, entry.number) },
+                    onCallVia = { onCallBack(it, entry.dialString) },
                 )
             }
         }
@@ -114,10 +115,12 @@ private fun RecentRow(
     onCallVia: (accountId: String) -> Unit,
 ) {
     val details = buildList {
-        if (entry.number.isNotEmpty() && entry.number != entry.name) add(entry.number)
+        if (entry.number.isNotEmpty() && entry.dialString != entry.name) add(entry.dialString)
         if (entry.accountLabel.isNotEmpty()) add(entry.accountLabel)
         add(DateUtils.formatDateTime(context, entry.startMillis, DateUtils.FORMAT_SHOW_TIME))
         if (entry.durationSeconds > 0) add(formatDurationWords(entry.durationSeconds))
+        entry.outcome?.let { add(it.label()) }
+        entry.forwardedFrom?.let { add("Forwarded from $it") }
     }
     ListItem(
         modifier = if (onOpen != null) Modifier.clickable(onClickLabel = "Show in dialer", onClick = onOpen) else Modifier,
@@ -131,7 +134,7 @@ private fun RecentRow(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        supportingContent = { Text(details.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(details.joinToString(" · "), maxLines = 3, overflow = TextOverflow.Ellipsis) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onCall != null) {
@@ -141,6 +144,13 @@ private fun RecentRow(
             }
         },
     )
+}
+
+private fun CallOutcome.label(): String = when (this) {
+    CallOutcome.Busy -> "Missed while busy"
+    CallOutcome.Declined -> "Declined"
+    CallOutcome.AnsweredElsewhere -> "Answered on another phone"
+    CallOutcome.DeclinedElsewhere -> "Declined on another phone"
 }
 
 /** "Call via" each other account, and copying the number. */

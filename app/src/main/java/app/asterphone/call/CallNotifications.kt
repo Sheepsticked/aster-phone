@@ -89,7 +89,8 @@ object CallNotifications {
             .build()
     }
 
-    fun showMissed(context: Context, name: String, accountLabel: String) {
+    /** A missed call. [callId] sets it apart, so one missed call doesn't replace another's notification. */
+    fun showMissed(context: Context, callId: String?, name: String, accountLabel: String, forwardedFrom: String?) {
         val open = PendingIntent.getActivity(
             context,
             REQUEST_MISSED,
@@ -101,12 +102,18 @@ object CallNotifications {
         val notification = NotificationCompat.Builder(context, Notifications.CHANNEL_MISSED)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(context.getString(R.string.call_missed_title))
-            .setContentText(context.getString(R.string.call_missed_text, name, accountLabel))
+            .setContentText(
+                if (forwardedFrom != null) {
+                    context.getString(R.string.call_missed_forwarded, name, forwardedFrom, accountLabel)
+                } else {
+                    context.getString(R.string.call_missed_text, name, accountLabel)
+                },
+            )
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
-        Notifications.post(context, Notifications.ID_MISSED, notification)
+        Notifications.post(context, Notifications.ID_MISSED, notification, tag = callId)
     }
 
     private fun activityIntent(context: Context, action: String, requestCode: Int): PendingIntent =
