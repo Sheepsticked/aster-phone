@@ -1,0 +1,15 @@
+# Screenshots
+
+The names and numbers are made up.
+
+| Dialer | Incoming call | In a call |
+| --- | --- | --- |
+| ![Dialer with the selected account, its SIM and the keypad](screenshots/dialer-sim-ready.png) | ![Incoming call with Decline and Answer buttons](screenshots/call-incoming.png) | ![Call in progress in the dark theme, with mute, speaker, keypad and hold](screenshots/call-connected.png) |
+
+| Call waiting | Call history | Accounts |
+| --- | --- | --- |
+| ![Second incoming call during a call](screenshots/call-waiting.png) | ![Call history grouped by day, in the dark theme](screenshots/recents-dark.png) | ![List of SIP accounts with their status](screenshots/accounts.png) |
+
+| Setup |
+| --- |
+| <img src="screenshots/setup.png" alt="Setup checklist with one item that needs attention" width="280"> |
