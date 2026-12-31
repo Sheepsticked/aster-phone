@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import androidx.core.net.toUri
 
 /**
  * Rings for a call that comes in while the other call is on hold, which the SIP library leaves silent.
@@ -19,13 +20,14 @@ internal class WaitingRinger(private val context: Context) {
     private var ringtone: Ringtone? = null
     private var vibrating = false
 
-    fun start() {
+    /** Rings with the sound at [sound], or the phone's own ringtone, and vibrates if [vibrate]. */
+    fun start(sound: String?, vibrate: Boolean) {
         if (ringtone != null || vibrating) return
         val mode = context.getSystemService(AudioManager::class.java)?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         if (mode == AudioManager.RINGER_MODE_SILENT) return
         if (mode == AudioManager.RINGER_MODE_NORMAL) {
             ringtone = try {
-                RingtoneManager.getRingtone(context, RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE))
+                RingtoneManager.getRingtone(context, sound?.toUri() ?: RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE))
                     ?.apply {
                         audioAttributes = RINGTONE
                         isLooping = true
@@ -36,7 +38,7 @@ internal class WaitingRinger(private val context: Context) {
                 null
             }
         }
-        vibrator()?.let {
+        if (vibrate) vibrator()?.let {
             @Suppress("DEPRECATION") // The replacement with VibrationAttributes needs Android 13.
             it.vibrate(VibrationEffect.createWaveform(PATTERN, 0), RINGTONE)
             vibrating = true

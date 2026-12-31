@@ -146,16 +146,18 @@ private fun highlighted(text: String, range: IntRange?, style: SpanStyle): Annot
     if (range != null) addStyle(style, range.first, range.last + 1)
 }
 
-/** Opens the contacts app to save a number, as a new contact or in one that exists. */
-@Composable
-fun rememberContactAdder(): (String) -> Unit {
-    val context = LocalContext.current
-    return { number ->
-        val intent = Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE, number)
+/** Opens the contacts app's own screens to save a number. */
+class ContactSaver(private val context: Context) {
+    fun create(number: String) = open(Intent(Intent.ACTION_INSERT).setType(ContactsContract.Contacts.CONTENT_TYPE), number)
+
+    // Some contacts apps only list existing contacts here, so creating one is an action of its own.
+    fun update(number: String) = open(Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE), number)
+
+    private fun open(intent: Intent, number: String) {
         try {
-            context.startActivity(intent)
+            context.startActivity(intent.putExtra(ContactsContract.Intents.Insert.PHONE, number))
         } catch (e: ActivityNotFoundException) {
-            Log.w("ContactAdder", "No app to save contacts", e)
+            Log.w("ContactSaver", "No app to save contacts", e)
             Toast.makeText(context, "No contacts app found", Toast.LENGTH_SHORT).show()
         }
     }

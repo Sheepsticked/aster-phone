@@ -5,6 +5,7 @@ import app.asterphone.data.ContactDirectory
 import app.asterphone.data.PhoneContact
 import app.asterphone.data.SipAccount
 import app.asterphone.data.SipTransport
+import app.asterphone.data.ThemeChoice
 import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallInfo
 import app.asterphone.sip.CallPhase
@@ -85,5 +86,25 @@ object Samples {
         SetupCheck("Samsung: Never sleeping apps", "Settings → Battery → Background usage limits → Never sleeping apps.", null, false, "Open app info") {},
         SetupCheck("Full-screen calls", "Shows the call screen over the lock screen.", true, true, "Allow") {},
         SetupCheck("Bluetooth headsets", "Lets calls use a Bluetooth headset.", false, false, "Allow") {},
+    )
+
+    val settings = SettingsState(
+        accounts, checks, servers = emptyList(), theme = ThemeChoice.System, ringtone = null, vibrate = true,
+        contactNames = true, hasHistory = true, detailedLog = false,
+    )
+
+    /** Actions that write what was asked for to [asked]. */
+    fun settingsActions(asked: MutableList<Any?> = mutableListOf()) = SettingsActions(
+        open = { asked += it },
+        editAccount = { asked += it },
+        editServer = { asked += it?.key ?: "new panel" },
+        setTheme = { asked += it },
+        pickRingtone = { asked += "ringtone" },
+        setVibrate = { asked += it },
+        openNotifications = { asked += "notifications" },
+        openContacts = { asked += "contacts" },
+        clearHistory = { asked += "clear" },
+        setDetailedLog = { asked += it },
+        openReleases = { asked += "releases" },
     )
 }

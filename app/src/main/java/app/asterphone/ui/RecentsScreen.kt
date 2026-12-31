@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,13 +24,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ import java.time.ZoneId
 /**
  * Call history. Tapping an entry shows its number in the dialer through [onOpenInDialer], with the entry's account
  * or null when that account is gone or off; holding it opens a menu, and the phone icon calls back at once through [onCallBack].
+ * "Clear" next to the filter empties the list shown, after asking.
  */
 @Composable
 fun RecentsScreen(
@@ -63,6 +66,8 @@ fun RecentsScreen(
     accounts: List<AccountState>,
     onCallBack: (accountId: String, number: String) -> Unit,
     onOpenInDialer: (accountId: String?, number: String) -> Unit,
+    onDelete: (HistoryEntry) -> Unit,
+    onClear: (missedOnly: Boolean) -> Unit,
 ) {
     if (history.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
@@ -78,6 +83,7 @@ fun RecentsScreen(
     }
     val context = LocalContext.current
     var missedOnly by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     val enabled = accounts.filter { it.account.enabled }
     val enabledIds = enabled.map { it.account.id }
     val shown = if (missedOnly) history.filter { it.missed } else history
@@ -88,13 +94,14 @@ fun RecentsScreen(
     ) {
         item(key = "title") { ScreenTitle("Recents") }
         item(key = "filter") {
-            PillTabs(
-                listOf("All", "Missed"),
-                if (missedOnly) 1 else 0,
-                { missedOnly = it == 1 },
-                Modifier.padding(start = ScreenPadding, bottom = 6.dp),
-                counts = listOf(0, history.count { it.missed }),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = ScreenPadding, end = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillTabs(listOf("All", "Missed"), if (missedOnly) 1 else 0, { missedOnly = it == 1 })
+                if (shown.isNotEmpty()) QuietButton(if (missedOnly) "Clear missed" else "Clear all", { confirmClear = true })
+            }
         }
         if (shown.isEmpty()) {
             item(key = "none") {
@@ -124,10 +131,20 @@ fun RecentsScreen(
                         // Other accounts to call back through, for the menu.
                         others = if (callable) enabled.filter { it.account.id != accountId } else emptyList(),
                         onCallVia = { onCallBack(it, entry.dialString) },
+                        onDelete = { onDelete(entry) },
                     )
                 }
             }
         }
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = if (missedOnly) "Clear missed calls?" else "Clear call history?",
+            text = if (missedOnly) "Every missed call is deleted from this phone. Other calls stay." else "Every call in Recents is deleted from this phone.",
+            action = "Clear",
+            onConfirm = { onClear(missedOnly) },
+            onClose = { confirmClear = false },
+        )
     }
 }
 
@@ -140,6 +157,7 @@ private fun RecentRow(
     onCall: (() -> Unit)?,
     others: List<AccountState>,
     onCallVia: (accountId: String) -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
@@ -147,15 +165,15 @@ private fun RecentRow(
             entry,
             time = clockTime(context, entry.startMillis),
             onCall = onCall,
-            modifier = if (onOpen == null) Modifier
-            else Modifier.combinedClickable(
-                onClickLabel = "Show in dialer",
+            // Without a number there is nothing to dial, so a tap opens the menu too.
+            modifier = Modifier.combinedClickable(
+                onClickLabel = if (onOpen == null) "More options" else "Show in dialer",
                 onLongClickLabel = "More options",
                 onLongClick = { menuOpen = true },
-                onClick = onOpen,
+                onClick = onOpen ?: { menuOpen = true },
             ),
         )
-        RowMenu(context, menuOpen, onClose = { menuOpen = false }, entry.number, others, onCallVia)
+        RowMenu(context, menuOpen, onClose = { menuOpen = false }, entry.number, others, onCallVia, onDelete)
     }
 }
 
@@ -222,9 +240,9 @@ private fun CallOutcome.label(): String = when (this) {
     CallOutcome.DeclinedElsewhere -> "Declined on another phone"
 }
 
-/** "Call via" each other account, and copying the number. */
+/** "Call via" each other account, copying the number if there is one, and deleting the call. */
 @Composable
-private fun RowMenu(context: Context, open: Boolean, onClose: () -> Unit, number: String, others: List<AccountState>, onCallVia: (String) -> Unit) {
+private fun RowMenu(context: Context, open: Boolean, onClose: () -> Unit, number: String, others: List<AccountState>, onCallVia: (String) -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = open, onDismissRequest = onClose, offset = DpOffset(TEXT_INSET, 0.dp), shape = MaterialTheme.shapes.small) {
         others.forEach { state ->
             DropdownMenuItem(
@@ -236,12 +254,21 @@ private fun RowMenu(context: Context, open: Boolean, onClose: () -> Unit, number
                 },
             )
         }
-        DropdownMenuItem(
+        if (number.isNotEmpty()) DropdownMenuItem(
             text = { Text("Copy number") },
             leadingIcon = { Icon(painterResource(R.drawable.ic_content_copy), contentDescription = null) },
             onClick = {
                 onClose()
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Phone number", number))
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("Delete") },
+            leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+            colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error),
+            onClick = {
+                onClose()
+                onDelete()
             },
         )
     }

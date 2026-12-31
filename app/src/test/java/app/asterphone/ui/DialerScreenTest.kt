@@ -1,6 +1,7 @@
 package app.asterphone.ui
 
 import android.app.Application
+import android.content.Intent
 import android.provider.ContactsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -321,12 +322,40 @@ class DialerScreenTest {
     }
 
     @Test
-    fun redialCallsTheLastNumberAtOnceAndLeavesWhenTyping() {
+    fun theNumberKeepsItsSizeUpToAFullPhoneNumber() {
+        show()
+        press("5")
+        val height = { compose.onNodeWithTag("number").fetchSemanticsNode().boundsInRoot.height }
+        val first = height()
+        press("551234567890")
+        assertEquals(first, height(), 0.5f)
+        press("12345")
+        assertTrue(height() < first)
+    }
+
+    @Test
+    fun redialPutsTheLastNumberInTheFieldWithoutCalling() {
         show(lastDialed = "600")
         compose.onNodeWithText("Redial").performClick()
-        assertEquals(listOf("a1" to "600"), dialed)
-        press("7")
+        assertNumber("600")
+        assertTrue(dialed.isEmpty())
         compose.onNodeWithText("Redial").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Call").performClick()
+        assertEquals(listOf("a1" to "600"), dialed)
+    }
+
+    @Test
+    fun redialShowsTheNumberAndWhoseItIsInTheContacts() {
+        show(lastDialed = "+442079460018", contacts = Samples.contacts)
+        compose.onNodeWithText("+44 20 7946 0018").assertExists()
+        compose.onNodeWithText("Redial · Alice Smith").assertExists()
+    }
+
+    @Test
+    fun redialShowsJustTheNumberWhenItIsNotInTheContacts() {
+        show(lastDialed = "+442079460999")
+        compose.onNodeWithText("+44 20 7946 0999").assertExists()
+        compose.onNodeWithText("Redial").assertExists()
     }
 
     @Test
@@ -348,15 +377,23 @@ class DialerScreenTest {
     fun anUnknownNumberCanBeSavedButAKnownOneIsNamed() {
         show(contacts = Samples.contacts)
         press("88")
-        compose.onNodeWithText("Add to contacts").assertDoesNotExist()
+        compose.onNodeWithText("New contact").assertDoesNotExist()
         press("8")
-        compose.onNodeWithText("Add to contacts").performClick()
-        val opened = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
-        assertEquals("888", opened.getStringExtra(ContactsContract.Intents.Insert.PHONE))
+        compose.onNodeWithText("New contact").performClick()
+        assertOpened(Intent.ACTION_INSERT, "888")
+        compose.onNodeWithText("Existing").performClick()
+        assertOpened(Intent.ACTION_INSERT_OR_EDIT, "888")
         compose.onNodeWithContentDescription("Delete").performTouchInput { longClick() }
         press("7946")
-        compose.onNodeWithText("Add to contacts").assertDoesNotExist()
+        compose.onNodeWithText("New contact").assertDoesNotExist()
         compose.onNodeWithTag("suggestion").assertExists()
+    }
+
+    private fun assertOpened(action: String, number: String) {
+        compose.waitForIdle()
+        val opened = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(action, opened.action)
+        assertEquals(number, opened.getStringExtra(ContactsContract.Intents.Insert.PHONE))
     }
 
     @Test

@@ -10,6 +10,8 @@ The app looks for Aster on the server of each account, on port 80. If yours is s
 2. Tap **Set address** next to the server, or **Add Aster panel** if no account uses that server.
 3. Enter the address that you open in a browser, for example `http://192.0.2.10:8080`.
 
+The same servers are under **Settings → Aster**; tap one to change its address.
+
 With several Aster servers, tap the bar at the top to switch between them.
 
 ## Sign in

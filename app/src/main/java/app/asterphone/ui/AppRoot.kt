@@ -1,6 +1,7 @@
 package app.asterphone.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.webkit.CookieManager
 import android.widget.Toast
@@ -74,6 +75,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -90,6 +92,7 @@ import app.asterphone.data.AsterStatusSource
 import app.asterphone.data.PhoneContacts
 import app.asterphone.data.SimLine
 import app.asterphone.data.SimQuery
+import app.asterphone.data.ThemeSetting
 import app.asterphone.sip.CallPhase
 import app.asterphone.sip.RegistrationStatus
 import app.asterphone.sip.SipEngine
@@ -126,6 +129,10 @@ fun AppRoot(
     val detailedLog by SipEngine.detailedLog.collectAsStateWithLifecycle()
     val dialAccount by SipEngine.dialAccount.collectAsStateWithLifecycle()
     val missedSeen by SipEngine.missedSeen.collectAsStateWithLifecycle()
+    val theme by ThemeSetting.choice.collectAsStateWithLifecycle()
+    val ringtone by SipEngine.ringtone.collectAsStateWithLifecycle()
+    val vibrate by SipEngine.vibrate.collectAsStateWithLifecycle()
+    val ringtoneName by rememberRingtoneName(ringtone)
     val checks = rememberSetupChecks()
     val contacts by PhoneContacts.directory.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Dial) }
@@ -153,9 +160,9 @@ fun AppRoot(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(Unit) { panel.migrateLegacyAddress(store.accounts.first()) }
-    // Each server's address is looked at when the panel or the list is shown; a minute has to pass between looks.
+    // Each server's address is looked at when the panel, the list or the settings are shown; a minute has to pass between looks.
     val addresses = servers.map { it.address }
-    val looking = foreground && tab == Tab.Aster
+    val looking = foreground && (tab == Tab.Aster || tab == Tab.Settings)
     LaunchedEffect(looking, asterSheet, addresses) {
         if (looking) probes.refresh(addresses)
     }
@@ -173,7 +180,8 @@ fun AppRoot(
             onRequestHandled()
         }
     }
-    LaunchedEffect(tab, page, foreground) {
+    // A call missed while the list is open is seen right away; its notification comes just before the call goes.
+    LaunchedEffect(tab, page, foreground, call == null) {
         if (tab == Tab.Recents && page == null && foreground) Notifications.cancelMissed(context)
     }
 
@@ -204,6 +212,10 @@ fun AppRoot(
         PhoneContacts.setAsked(context)
         contactsAsked = true
         if (granted) PhoneContacts.start(context)
+    }
+
+    val pickRingtone = rememberRingtonePicker(ringtone) { uri ->
+        if (!SipEngine.setRingtone(uri)) Toast.makeText(context, "Android doesn't let the app play this sound", Toast.LENGTH_LONG).show()
     }
 
     // How deep the page shown last was: tabs, a page over them, or a form over that. It decides which side the next one slides in from.
@@ -325,6 +337,8 @@ fun AppRoot(
                         dialerNumber = number
                         tab = Tab.Dial
                     },
+                    onDelete = SipEngine::deleteCall,
+                    onClear = SipEngine::clearHistory,
                 )
                 Tab.Aster -> AsterPanelTab(
                     host = asterHost,
@@ -343,12 +357,34 @@ fun AppRoot(
                     ),
                 )
                 Tab.Settings -> SettingsScreen(
-                    accounts = accounts,
-                    checks = checks,
-                    detailedLog = detailedLog,
-                    onDetailedLog = SipEngine::setDetailedLog,
-                    onOpen = { page = it },
-                    onEditAccount = { editingId = it },
+                    SettingsState(
+                        accounts = accounts,
+                        checks = checks,
+                        servers = servers,
+                        theme = theme,
+                        ringtone = ringtoneName ?: ringtone?.let { "Chosen ringtone" },
+                        vibrate = vibrate,
+                        contactNames = contactsAllowed,
+                        hasHistory = history.isNotEmpty(),
+                        detailedLog = detailedLog,
+                    ),
+                    SettingsActions(
+                        open = { page = it },
+                        editAccount = { editingId = it },
+                        editServer = { server -> editingAster = server?.key ?: NEW_PANEL },
+                        setTheme = { ThemeSetting.set(context, it) },
+                        pickRingtone = pickRingtone,
+                        setVibrate = SipEngine::setVibrate,
+                        openNotifications = { context.open(notificationSettings(context)) },
+                        // Android asks at most twice; after that, and to turn names off, its settings are the only way.
+                        openContacts = {
+                            if (contactsAllowed || contactsAsked) context.open(appDetails(context))
+                            else contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                        },
+                        clearHistory = { SipEngine.clearHistory(missedOnly = false) },
+                        setDetailedLog = SipEngine::setDetailedLog,
+                        openReleases = { context.open(Intent(Intent.ACTION_VIEW, RELEASES_URL.toUri())) },
+                    ),
                 )
             }
         }

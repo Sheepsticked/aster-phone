@@ -131,7 +131,7 @@ private fun buildChecks(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
                 requestPermission(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                openSettings(notificationSettings(context))
             }
         },
     )
@@ -226,7 +226,7 @@ private fun buildChecks(
     )
 }
 
-private fun appDetails(context: Context) =
+internal fun appDetails(context: Context) =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
 
 private suspend fun unusedAppRestrictionsStatus(context: Context): Int = suspendCancellableCoroutine { continuation ->

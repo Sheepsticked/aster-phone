@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -118,7 +120,8 @@ fun DialerScreen(
     val matches = remember(number.text, contacts) { contacts.search(number.text.toString()) }
     val fill: (String) -> Unit = { number.setTextAndPlaceCursorAtEnd(SipAccount.cleanNumber(it)) }
     val pickContact = rememberContactPicker(fill)
-    val addContact = rememberContactAdder()
+    val context = LocalContext.current
+    val saver = remember(context) { ContactSaver(context) }
     val country = rememberCountry()
     val haptics = rememberHaptics()
     // A number sent from elsewhere, such as a Recents entry, lands in the field once.
@@ -171,11 +174,12 @@ fun DialerScreen(
                             onMore = { listingContacts = true },
                         )
                         empty -> StartActions(
-                            lastDialed = lastDialed?.takeIf { call == null }?.let { grouped(it, country) },
-                            onRedial = { lastDialed?.let { onDial(selected.account.id, it) } },
+                            redial = lastDialed?.takeIf { call == null }?.let { grouped(it, country) },
+                            redialName = lastDialed?.let(contacts::nameFor),
+                            onRedial = { lastDialed?.let(fill) },
                             onPaste = copied?.let { read -> { read()?.let(fill) } },
                         )
-                        typed.count { it.isDigit() } >= MIN_TO_SAVE -> ActionPill("Add to contacts", null, R.drawable.ic_person_add, onClick = { addContact(typed) })
+                        typed.count { it.isDigit() } >= MIN_TO_SAVE -> SaveActions(onCreate = { saver.create(typed) }, onUpdate = { saver.update(typed) })
                     }
                 }
             }
@@ -193,7 +197,7 @@ fun DialerScreen(
                     size = keySize,
                     onClick = {
                         haptics.tap()
-                        if (empty) lastDialed?.let(number::setTextAndPlaceCursorAtEnd)
+                        if (empty) lastDialed?.let { number.setTextAndPlaceCursorAtEnd(it) }
                         else onDial(selected.account.id, SipAccount.cleanNumber(number.text.toString()))
                     },
                 )
@@ -281,16 +285,29 @@ private val KEYS_BOTTOM = 14.dp
 private const val DIGIT_WIDTH = 0.6f
 private const val GAP_WIDTH = 0.27f
 
+/** The characters and gaps of a full international number. */
+private const val FULL_NUMBER = 13
+private const val FULL_NUMBER_GAPS = 4
+
 /** Typed digits from which a number can be worth saving. */
 private const val MIN_TO_SAVE = 3
 
-/** What an empty dialer offers: calling [lastDialed] again and, when a phone number was copied, pasting it. */
+/** Saves an unknown number, in a new contact or in one that exists. */
 @Composable
-private fun StartActions(lastDialed: String?, onRedial: () -> Unit, onPaste: (() -> Unit)?) {
+private fun SaveActions(onCreate: () -> Unit, onUpdate: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        ActionPill("New contact", null, R.drawable.ic_person_add, onCreate, Modifier.weight(1f, fill = false))
+        ActionPill("Existing", null, R.drawable.ic_contacts_outlined, onUpdate, Modifier.weight(1f, fill = false).semantics { contentDescription = "Add to existing contact" })
+    }
+}
+
+/** What an empty dialer offers: bringing back the last number, shown as [redial] with its contact, and pasting a copied phone number. */
+@Composable
+private fun StartActions(redial: String?, redialName: String?, onRedial: () -> Unit, onPaste: (() -> Unit)?) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Together they are as wide as the account bar, with the room left for a long number.
-        if (lastDialed != null) ActionPill("Redial", lastDialed, R.drawable.ic_call, onRedial, Modifier.weight(1f, fill = onPaste != null))
-        if (onPaste != null) ActionPill("Paste", "Number", R.drawable.ic_content_paste, onPaste)
+        if (redial != null) ActionPill(redial, listOfNotNull("Redial", redialName).joinToString(" · "), R.drawable.ic_history, onRedial, Modifier.weight(1f, fill = onPaste != null))
+        if (onPaste != null) ActionPill("Paste", null, R.drawable.ic_content_paste, onPaste)
     }
 }
 
@@ -306,7 +323,14 @@ private fun ActionPill(label: String, detail: String?, @DrawableRes icon: Int, o
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f, fill = false)) {
-            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A long number gets smaller rather than losing its last digits.
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.titleMedium.fontSize),
+            )
             if (detail != null) {
                 Text(
                     detail,
@@ -493,8 +517,9 @@ private fun NumberField(state: TextFieldState, country: String, modifier: Modifi
         contentAlignment = Alignment.Center,
     ) {
         val gaps = remember(text, country) { numberGaps(text.toString(), country).size }
-        // As large as the row allows; long numbers shrink to stay in view, down to a size that is still easy to read.
-        val digit = minOf(maxHeight * 0.68f, maxWidth / (text.length.coerceAtLeast(1) * DIGIT_WIDTH + gaps * GAP_WIDTH)).coerceAtLeast(24.dp)
+        // Sized so that a full phone number fits from the first digit on; only longer ones shrink, to a size that is still easy to read.
+        val units = maxOf(FULL_NUMBER * DIGIT_WIDTH + FULL_NUMBER_GAPS * GAP_WIDTH, text.length * DIGIT_WIDTH + gaps * GAP_WIDTH)
+        val digit = minOf(maxHeight * 0.68f, maxWidth / units).coerceAtLeast(24.dp)
         val fontSize = with(LocalDensity.current) { digit.toSp() }
         InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
             BasicTextField(

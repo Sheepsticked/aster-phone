@@ -6,6 +6,7 @@ import app.asterphone.data.AccountStore
 import app.asterphone.data.AsterPanelSettings
 import app.asterphone.data.AsterProbes
 import app.asterphone.data.PhoneContacts
+import app.asterphone.data.ThemeSetting
 import app.asterphone.sip.SipEngine
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.drop
@@ -23,6 +24,7 @@ class AsterPhoneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ThemeSetting.start(this)
         // Lets chrome://inspect, or adb forward to the devtools socket, reach the Aster panel.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         Notifications.ensureChannels(this)

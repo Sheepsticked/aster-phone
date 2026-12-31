@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -415,6 +416,27 @@ fun QuietButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     TextButton(onClick = onClick, modifier = modifier, shape = CircleShape) { Text(label) }
 }
 
+/** Asks before something that can't be undone. */
+@Composable
+fun ConfirmDialog(title: String, text: String, action: String, onConfirm: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onClose()
+                    onConfirm()
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(action) }
+        },
+        dismissButton = { QuietButton("Cancel", onClose) },
+    )
+}
+
 /** A round button of a call: call, answer, decline, hang up. With [caption] its label stands under it. */
 @Composable
 fun RoundAction(
@@ -539,9 +561,9 @@ fun SwitcherBar(
     }
 }
 
-/** A short row of choices on a floating bar; the chosen one is tinted. A count of zero in [counts] is left out. */
+/** A short row of choices on a floating bar; the chosen one is tinted. */
 @Composable
-fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, counts: List<Int> = emptyList()) {
+fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.floatingBar().padding(4.dp).selectableGroup()) {
         labels.forEachIndexed { index, label ->
             val chosen = index == selected
@@ -562,28 +584,16 @@ fun PillTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
                     color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
-                val count = counts.getOrElse(index) { 0 }
-                if (count > 0) {
-                    Text(
-                        if (count > 99) "99+" else "$count",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 7.dp).clip(CircleShape).background(COUNT_COLOR).padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
             }
         }
     }
 }
 
-private val COUNT_COLOR = Color(0xFF7B8791)
-
 /** Two or more choices in one track; the chosen one is marked by a tile that slides between them. */
 @Composable
 fun SegmentedTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val track = extras.key
-    val tile = if (extras.dark) Color(0xFF4A4B51) else Color.White
+    val tile = if (extras.dark) Color(0xFF3B4C5E) else Color.White
     val position by animateFloatAsState(selected.toFloat(), calmSpring(), label = "segment")
     Row(
         modifier

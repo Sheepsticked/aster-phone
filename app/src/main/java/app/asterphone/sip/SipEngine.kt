@@ -5,9 +5,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.MainThread
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import app.asterphone.BuildConfig
+import app.asterphone.Notifications
 import app.asterphone.call.CallNotifications
 import app.asterphone.data.PhoneContacts
 import app.asterphone.data.SipAccount
@@ -71,6 +74,8 @@ data class HistoryEntry(
     val forwardedFrom: String? = null,
     /** Pauses and tones that were dialled after the number. */
     val tones: String = "",
+    /** The call's SIP Call-ID, to find it in the log. */
+    val callId: String? = null,
 ) {
     /** What to dial to repeat the call. */
     val dialString: String get() = number + tones
@@ -83,6 +88,8 @@ object SipEngine {
     private const val KEY_DETAILED_LOG = "detailed_sip_log"
     private const val KEY_DIAL_ACCOUNT = "dial_account"
     private const val KEY_MISSED_SEEN = "missed_seen"
+    private const val KEY_RINGTONE = "ringtone"
+    private const val KEY_VIBRATE = "vibrate"
     private val AUDIO_CODECS = setOf("PCMU", "PCMA", "telephone-event")
     private val FINISHED = setOf(Call.State.End, Call.State.Error, Call.State.Released)
     private val RINGING = setOf(Call.State.IncomingReceived, Call.State.IncomingEarlyMedia)
@@ -106,6 +113,8 @@ object SipEngine {
     // Accounts whose password the server refused. They stop registering until something may have changed,
     // because retrying every minute keeps the phone awake for nothing.
     private val paused = mutableSetOf<String>()
+    // Accounts the server has accepted and not refused or lost since.
+    private val accepted = mutableSetOf<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val retryPaused = Runnable { resumePaused() }
     private val recheckNetwork = Runnable { recoverNetwork() }
@@ -150,6 +159,13 @@ object SipEngine {
     private val _missedSeen = MutableStateFlow(0L)
     val missedSeen: StateFlow<Long> = _missedSeen.asStateFlow()
 
+    /** The address of the sound that rings for calls, or null for the phone's own ringtone. */
+    private val _ringtone = MutableStateFlow<String?>(null)
+    val ringtone: StateFlow<String?> = _ringtone.asStateFlow()
+
+    private val _vibrate = MutableStateFlow(true)
+    val vibrate: StateFlow<Boolean> = _vibrate.asStateFlow()
+
     // Writes every SIP message to the system log, for troubleshooting over adb.
     private val _detailedLog = MutableStateFlow(false)
     val detailedLog: StateFlow<Boolean> = _detailedLog.asStateFlow()
@@ -173,6 +189,7 @@ object SipEngine {
         ringer = WaitingRinger(context)
         // Telecom takes audio focus for its calls, so the SIP library must not compete for it.
         if (telecom != null) core.config.setBool("audio", "android_disable_audio_focus_requests", true)
+        applyRinging(settings().getString(KEY_RINGTONE, null)?.takeIf(::canPlay), settings().getBoolean(KEY_VIBRATE, true))
         notes = CallNotes(context)
         core.addListener(listener)
         core.start()
@@ -221,7 +238,6 @@ object SipEngine {
         core.isVideoDisplayEnabled = false
         core.isIpv6Enabled = false
         core.isNativeRingingEnabled = true
-        core.isVibrationOnIncomingCallEnabled = true
         core.setMaxCalls(MAX_CALLS)
         core.setUseRfc2833ForDtmf(true)
         core.setUseInfoForDtmf(false)
@@ -245,6 +261,7 @@ object SipEngine {
         linked.clear()
         failures.clear()
         paused.clear()
+        accepted.clear()
         val factory = Factory.instance()
         for (account in list.filter { it.enabled }) {
             val identity = factory.createAddress(account.identityUri())
@@ -293,6 +310,62 @@ object SipEngine {
         settings().edit { putString(KEY_DIAL_ACCOUNT, id) }
         _dialAccount.value = id
     }
+
+    /** Rings with the sound at [uri], or with the phone's own ringtone; false when the app can't play that sound. */
+    @MainThread
+    fun setRingtone(uri: String?): Boolean {
+        if (uri != null && !canPlay(uri)) return false
+        settings().edit { putString(KEY_RINGTONE, uri) }
+        applyRinging(uri, _vibrate.value)
+        return true
+    }
+
+    @MainThread
+    fun setVibrate(on: Boolean) {
+        settings().edit { putBoolean(KEY_VIBRATE, on) }
+        applyRinging(_ringtone.value, on)
+    }
+
+    private fun applyRinging(ringtone: String?, vibrate: Boolean) {
+        _ringtone.value = ringtone
+        _vibrate.value = vibrate
+        core.ring = ringtone
+        core.isVibrationOnIncomingCallEnabled = vibrate
+    }
+
+    /** A sound that was deleted or that the app may not read would leave calls silent. */
+    private fun canPlay(uri: String): Boolean = try {
+        context.contentResolver.openAssetFileDescriptor(uri.toUri(), "r")?.use { true } ?: false
+    } catch (e: Exception) {
+        Log.w("SipEngine", "Can't open the ringtone", e)
+        false
+    }
+
+    /** Takes one call out of the history. */
+    @MainThread
+    fun deleteCall(entry: HistoryEntry) = deleteCalls { log ->
+        if (entry.callId.isNullOrEmpty()) log.callId.isNullOrEmpty() && log.startDate * 1000 == entry.startMillis else log.callId == entry.callId
+    }
+
+    /** Takes every call out of the history, or only the missed ones. */
+    @MainThread
+    fun clearHistory(missedOnly: Boolean) = deleteCalls { !missedOnly || isMissed(it) }
+
+    /** Removes the logged calls that [match], with what the app keeps about them. A call in progress stays. */
+    private fun deleteCalls(match: (CallLog) -> Boolean) {
+        val open = calls.values.mapNotNull { it.callLog.callId }.toSet()
+        val logs = core.callLogs
+        val gone = logs.filter { it.callId !in open && match(it) }
+        // The logs can't be read once they are removed.
+        val callIds = gone.mapNotNull { log -> log.callId?.takeIf { it.isNotEmpty() } }
+        if (gone.size == logs.size) core.clearCallLogs() else gone.forEach(core::removeCallLog)
+        notes.remove(callIds)
+        callIds.forEach { Notifications.cancelMissed(context, it) }
+        loadHistory()
+    }
+
+    private fun isMissed(log: CallLog): Boolean = log.status == Call.Status.Missed ||
+        (log.dir == Call.Dir.Incoming && outcomeOf(log.status, notes[log.callId]?.busy == true) == CallOutcome.Busy)
 
     @MainThread
     fun setDetailedLog(on: Boolean) {
@@ -457,6 +530,11 @@ object SipEngine {
     private val listener = object : CoreListenerStub() {
         override fun onAccountRegistrationStateChanged(core: Core, account: Account, state: RegistrationState?, message: String) {
             val id = idOf(account) ?: return
+            when (state) {
+                RegistrationState.Ok -> accepted += id
+                RegistrationState.Refreshing -> Unit
+                else -> accepted -= id
+            }
             when {
                 state == RegistrationState.Failed -> {
                     failures[id] = describeFailure(account, message)
@@ -528,7 +606,9 @@ object SipEngine {
                 !account.enabled -> RegistrationStatus.Off
                 linphoneAccount == null || account.id in paused -> RegistrationStatus.Failed
                 else -> when (linphoneAccount.state) {
-                    RegistrationState.Ok, RegistrationState.Refreshing -> RegistrationStatus.Registered
+                    RegistrationState.Ok -> RegistrationStatus.Registered
+                    // The SIP library also calls the first tries refreshing when the server has yet to answer.
+                    RegistrationState.Refreshing -> if (account.id in accepted) RegistrationStatus.Registered else RegistrationStatus.Connecting
                     RegistrationState.Failed -> RegistrationStatus.Failed
                     RegistrationState.Cleared -> RegistrationStatus.Off
                     else -> RegistrationStatus.Connecting
@@ -557,7 +637,7 @@ object SipEngine {
         // because it is on hold or has ended, ring like a first call.
         val quietRinging = calls.any { (id, call) -> id in quiet && call.state in RINGING }
         val talking = calls.values.any { phaseOf(it.state) == CallPhase.Connected || phaseOf(it.state) == CallPhase.Dialing }
-        if (quietRinging && !talking) ringer.start() else ringer.stop()
+        if (quietRinging && !talking) ringer.start(_ringtone.value, _vibrate.value) else ringer.stop()
     }
 
     private fun loadHistory() {
@@ -584,12 +664,13 @@ object SipEngine {
                 // A deleted account keeps the name it had.
                 accountLabel = account?.label ?: note?.accountLabel.orEmpty(),
                 incoming = incoming,
-                missed = log.status == Call.Status.Missed || outcome == CallOutcome.Busy,
+                missed = isMissed(log),
                 startMillis = log.startDate * 1000,
                 durationSeconds = log.duration,
                 outcome = outcome,
                 forwardedFrom = note?.forwardedFrom?.let { PhoneContacts.nameFor(it) ?: it },
                 tones = note?.tones.orEmpty(),
+                callId = log.callId,
             )
         }
     }

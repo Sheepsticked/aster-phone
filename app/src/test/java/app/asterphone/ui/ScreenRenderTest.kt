@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.asterphone.call.CallScreen
@@ -31,6 +32,7 @@ import app.asterphone.data.AsterReach
 import app.asterphone.data.AsterServer
 import app.asterphone.data.ContactDirectory
 import app.asterphone.data.SimLine
+import app.asterphone.data.ThemeChoice
 import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallInfo
 import app.asterphone.sip.CallPhase
@@ -52,9 +54,28 @@ class ScreenRenderTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test fun dialer() = render("dialer") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018") } }
+    @Test fun dialer() = render("dialer") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test fun dialerOneAccount() = render("dialer-one") { App(Tab.Dial) { Dialer(Samples.accounts.take(1)) } }
+
+    @Test fun dialerShortNumber() = render("dialer-short-number", before = { "501".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+        App(Tab.Dial) { Dialer() }
+    }
+
+    @Test fun dialerFullNumber() = render("dialer-full-number", before = { "0044207946001".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+        App(Tab.Dial) { Dialer() }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun dialerTypedTiny() = render("dialer-typed-tiny", before = { "2025550143".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+        App(Tab.Dial) { Dialer() }
+    }
+
+    @Test
+    fun dialerTypedLargeFont() = render("dialer-typed-large-font", dark = true, fontScale = 1.3f, before = { "2025550143".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+        App(Tab.Dial) { Dialer() }
+    }
 
     @Test fun dialerTyped() = render("dialer-typed", before = { "2025550143".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
         App(Tab.Dial) { Dialer() }
@@ -83,19 +104,22 @@ class ScreenRenderTest {
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun dialerMidPhone() = render("dialer-mid") { App(Tab.Dial) { Dialer() } }
+    fun dialerMidPhone() = render("dialer-mid") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test fun dialerRedialOnly() = render("dialer-redial-only") { App(Tab.Dial) { Dialer(copied = null) } }
 
-    @Test fun dialerDark() = render("dialer-dark", dark = true) { App(Tab.Dial) { Dialer() } }
+    @Test
+    fun dialerRedialLargeFont() = render("dialer-redial-large-font", fontScale = 1.3f) { App(Tab.Dial) { Dialer(lastDialed = "+442079460018", contacts = Samples.contacts) } }
+
+    @Test fun dialerDark() = render("dialer-dark", dark = true) { App(Tab.Dial) { Dialer(lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
-    fun dialerSmallPhone() = render("dialer-small") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018") } }
+    fun dialerSmallPhone() = render("dialer-small") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    fun dialerTinyPhone() = render("dialer-tiny") { App(Tab.Dial) { Dialer(simLine = readySim) } }
+    fun dialerTinyPhone() = render("dialer-tiny") { App(Tab.Dial) { Dialer(simLine = readySim, lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test fun dialerNotRegistered() = render("dialer-not-registered") { App(Tab.Dial) { Dialer(Samples.accounts.drop(1)) } }
 
@@ -115,7 +139,7 @@ class ScreenRenderTest {
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun dialerSimReady() = render("dialer-sim-ready") { App(Tab.Dial) { Dialer(simLine = readySim) } }
+    fun dialerSimReady() = render("dialer-sim-ready") { App(Tab.Dial) { Dialer(simLine = readySim, lastDialed = "+442079460018", contacts = Samples.contacts) } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
@@ -169,6 +193,13 @@ class ScreenRenderTest {
     @Test fun setupDark() = render("setup-dark", dark = true) { SystemBars(extras.groupedPage) { SetupScreen(Samples.checks, onBack = {}) } }
 
     @Test fun settings() = render("settings") { App(Tab.Settings) { Settings() } }
+
+    @Test fun settingsEnd() = render("settings-end", before = { compose.onNodeWithTag("settings").performScrollToIndex(6) }) { App(Tab.Settings) { Settings() } }
+
+    @Test
+    fun settingsEndDark() = render("settings-end-dark", dark = true, before = { compose.onNodeWithTag("settings").performScrollToIndex(6) }) {
+        App(Tab.Settings) { Settings(ThemeChoice.Dark) }
+    }
 
     @Test fun settingsDark() = render("settings-dark", dark = true) { App(Tab.Settings) { Settings() } }
 
@@ -329,16 +360,16 @@ class ScreenRenderTest {
         simLine: SimLine? = null,
         copied: (() -> String?)? = { null },
         lastDialed: String = "600",
-    ) = DialerScreen(accounts, call, null, lastDialed, {}, { _, _ -> }, {}, {}, {}, {}, contacts, if (askForContacts) ({}) else null, simLine = simLine, copied = copied)
+    ) = DialerScreen(accounts, call, null, lastDialed, {}, { _, _ -> }, {}, {}, {}, {}, contacts, onAllowContacts = if (askForContacts) ({}) else null, simLine = simLine, copied = copied)
 
     @Composable
-    private fun Recents(history: List<HistoryEntry>) = RecentsScreen(history, Samples.accounts, { _, _ -> }, { _, _ -> })
+    private fun Recents(history: List<HistoryEntry>) = RecentsScreen(history, Samples.accounts, { _, _ -> }, { _, _ -> }, {}, {})
 
     @Composable
     private fun Accounts(accounts: List<AccountState>) = AccountsScreen(accounts, {}, {}, { _, _ -> }, {}, onBack = {})
 
     @Composable
-    private fun Settings() = SettingsScreen(Samples.accounts, Samples.checks, detailedLog = false, onDetailedLog = {}, onOpen = {}, onEditAccount = {})
+    private fun Settings(theme: ThemeChoice = ThemeChoice.System) = SettingsScreen(Samples.settings.copy(servers = listOf(officeHome, trunk), theme = theme), Samples.settingsActions())
 
     @Composable
     private fun Unreachable() = AsterUnreachableScreen("http://192.0.2.10:5099/", retrying = false, onRetry = {}, onChangeAddress = {})

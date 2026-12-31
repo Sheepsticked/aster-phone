@@ -12,4 +12,4 @@ The names and numbers are made up.
 
 | Settings | Call readiness |
 | --- | --- |
-| <img src="screenshots/settings.png" alt="Settings with accounts and call readiness" width="280"> | <img src="screenshots/setup.png" alt="Checklist with one item that needs attention" width="280"> |
+| <img src="screenshots/settings.png" alt="Settings with accounts, theme and calls" width="280"> | <img src="screenshots/setup.png" alt="Checklist with one item that needs attention" width="280"> |

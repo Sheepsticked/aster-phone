@@ -2,7 +2,6 @@ package app.asterphone
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -17,7 +16,7 @@ import app.asterphone.ui.Destination
 import app.asterphone.ui.Page
 import app.asterphone.ui.Tab
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ThemedActivity() {
     private var requested by mutableStateOf<Destination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {

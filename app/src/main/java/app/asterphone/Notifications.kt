@@ -87,6 +87,9 @@ object Notifications {
         manager.activeNotifications.filter { it.id == ID_MISSED }.forEach { manager.cancel(it.tag, it.id) }
     }
 
+    /** Takes down the notification of the missed call [callId]. */
+    fun cancelMissed(context: Context, callId: String) = NotificationManagerCompat.from(context).cancel(callId, ID_MISSED)
+
     /** Whether the user turned off the background service notification, which Android otherwise always shows. */
     fun isStatusHidden(context: Context): Boolean =
         NotificationManagerCompat.from(context).getNotificationChannelCompat(CHANNEL_STATUS)?.importance ==

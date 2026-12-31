@@ -29,6 +29,8 @@ class RecentsScreenTest {
 
     private val calls = mutableListOf<Pair<String, String>>()
     private val opened = mutableListOf<Pair<String?, String>>()
+    private val deleted = mutableListOf<HistoryEntry>()
+    private val cleared = mutableListOf<Boolean>()
 
     private fun show(history: List<HistoryEntry>, accounts: List<AccountState> = Samples.accounts) {
         compose.setContent {
@@ -38,6 +40,8 @@ class RecentsScreenTest {
                     accounts,
                     onCallBack = { account, number -> calls += account to number },
                     onOpenInDialer = { account, number -> opened += account to number },
+                    onDelete = { deleted += it },
+                    onClear = { cleared += it },
                 )
             }
         }
@@ -100,6 +104,33 @@ class RecentsScreenTest {
         compose.onNodeWithText("Unknown").performClick()
         assertTrue(opened.isEmpty())
         compose.onNodeWithContentDescription("Call back").assertDoesNotExist()
+    }
+
+    @Test
+    fun anyCallCanBeDeletedFromItsMenu() {
+        val withheld = HistoryEntry("Unknown", "", "a1", "Office", incoming = true, missed = true, startMillis = System.currentTimeMillis(), durationSeconds = 0)
+        val history = listOf(withheld) + Samples.history()
+        show(history)
+        compose.onNodeWithText("Unknown").performClick()
+        compose.onNodeWithText("Copy number").assertDoesNotExist()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("502").performTouchInput { longClick() }
+        compose.onNodeWithText("Delete").performClick()
+        assertEquals(listOf(withheld, history.first { it.number == "502" }), deleted)
+    }
+
+    @Test
+    fun clearingAsksFirstAndEmptiesOnlyTheListShown() {
+        show(Samples.history())
+        compose.onNodeWithText("Clear all").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertTrue(cleared.isEmpty())
+        compose.onNodeWithText("Clear all").performClick()
+        compose.onNodeWithText("Clear").performClick()
+        compose.onNodeWithText("Missed").performClick()
+        compose.onNodeWithText("Clear missed").performClick()
+        compose.onNodeWithText("Clear").performClick()
+        assertEquals(listOf(false, true), cleared)
     }
 
     @Test
@@ -170,5 +201,6 @@ class RecentsScreenTest {
         show(Samples.history().filter { !it.missed })
         compose.onNodeWithText("Missed").performClick()
         compose.onNodeWithText("No missed calls").assertExists()
+        compose.onNodeWithText("Clear missed").assertDoesNotExist()
     }
 }

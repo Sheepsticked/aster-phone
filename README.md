@@ -66,10 +66,14 @@ When the account shows **Registered**, you can make and receive calls.
 ## Usage
 
 - **Change the account:** tap the account at the top of the dialer. Hold an account in the list to edit it.
-- **Call the last number again:** tap **Redial** on the empty keypad. When you have copied a phone number, **Paste** stands next to it.
-- **Save a number:** type it and tap **Add to contacts**.
+- **Call the last number again:** the empty keypad shows the number you called last, with its name when it is in your contacts.
+  Tap it to bring the number back, then call. When you have copied a phone number, **Paste** stands next to it.
+- **Save a number:** type it, tap **New contact**, or **Existing** to add it to a contact you have.
 - **Call back:** on the **Recents** tab, tap the phone icon. Tap the entry itself to put the number in the dialer, or hold it to
-  call through another account or copy the number.
+  call through another account, copy the number or delete the call.
+- **Clear missed calls:** on the **Recents** tab, choose **Missed** and tap **Clear missed**. **Clear all** under **All** empties the
+  whole list. Opening **Recents** also removes the count and the missed call notifications.
+- **Change the theme, ringtone or vibration:** open **Settings**.
 - **Hide the background notification:** tap **Hide** on it. Calls still arrive, and you still see notifications about
   calls and connection problems.
 

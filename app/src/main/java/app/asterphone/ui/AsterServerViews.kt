@@ -92,6 +92,16 @@ fun AsterServerBar(server: AsterServer, onClick: () -> Unit, modifier: Modifier 
     ) { ServerPicture(server, extras.floating) }
 }
 
+/** A server in the settings; tapping it edits its address. */
+@Composable
+fun AsterServerRow(server: AsterServer, onClick: () -> Unit) = SettingRow(
+    title = server.name,
+    detail = listOf(server.reach.label(), server.detail).filter { it.isNotEmpty() }.distinct().joinToString(" · "),
+    tone = if (server.reach == AsterReach.Unreachable) MaterialTheme.colorScheme.error else null,
+    onClick = onClick,
+    modifier = Modifier.testTag("settings-${server.key}"),
+) { ServerPicture(server, extras.card) }
+
 /** The list as a sheet over the page, like the dialer's list of accounts. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

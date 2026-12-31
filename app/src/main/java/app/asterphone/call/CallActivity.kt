@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.asterphone.ThemedActivity
 import app.asterphone.sip.CallInfo
 import app.asterphone.sip.CallPhase
 import app.asterphone.sip.CallService
@@ -27,7 +27,7 @@ import app.asterphone.ui.AsterPhoneTheme
 import kotlinx.coroutines.delay
 
 /** Incoming and in-call screen. It can show over the lock screen. */
-class CallActivity : ComponentActivity() {
+class CallActivity : ThemedActivity() {
     private var answerAfterPermission = false
     private var endCurrentOnAnswer = false
     private var proximityLock: PowerManager.WakeLock? = null

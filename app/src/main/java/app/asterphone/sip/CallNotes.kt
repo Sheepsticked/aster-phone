@@ -60,6 +60,11 @@ internal class CallNotes(private val prefs: SharedPreferences) {
         prefs.edit { putString(callId, note.encode()) }
     }
 
+    fun remove(callIds: Collection<String>) {
+        notes -= callIds.toSet()
+        prefs.edit { callIds.forEach(::remove) }
+    }
+
     /** Once there are many notes, drops those of calls no longer in the log. */
     fun prune(logged: Set<String>) {
         if (notes.size <= MAX_NOTES) return
