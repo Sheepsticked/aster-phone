@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -13,19 +14,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -107,14 +106,12 @@ fun AccountEditScreen(
         topBar = {
             TopAppBar(
                 title = { Text(if (initial == null) "New account" else "Edit account") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
+                navigationIcon = { BackButton(onClose) },
                 actions = {
                     if (initial != null) {
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
                     }
-                    TextButton(onClick = ::save) { Text(if (initial == null) "Add" else "Save") }
+                    QuietButton(if (initial == null) "Add" else "Save", ::save)
                 },
             )
         },
@@ -153,7 +150,7 @@ fun AccountEditScreen(
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 trailingIcon = {
-                    TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") }
+                    QuietButton(if (showPassword) "Hide" else "Show", { showPassword = !showPassword })
                 },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus.getValue(AccountField.Password)),
             )
@@ -183,15 +180,12 @@ fun AccountEditScreen(
                     modifier = Modifier.width(120.dp).focusRequester(focus.getValue(AccountField.Port)),
                 )
                 // Level with the port field's box, which is 56 dp tall, not with its message below.
-                SingleChoiceSegmentedButtonRow(Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = "Transport" }) {
-                    SipTransport.entries.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = transport == option,
-                            onClick = { transport = option },
-                            shape = SegmentedButtonDefaults.itemShape(index, SipTransport.entries.size),
-                        ) { Text(option.name) }
-                    }
-                }
+                SegmentedTabs(
+                    labels = SipTransport.entries.map { it.name },
+                    selected = transport.ordinal,
+                    onSelect = { transport = SipTransport.entries[it] },
+                    modifier = Modifier.weight(1f).height(56.dp).semantics { contentDescription = "Transport" },
+                )
             }
             FormField(
                 value = expiry,
@@ -214,12 +208,12 @@ fun AccountEditScreen(
             title = { Text("Delete ${initial?.label.orEmpty()}?") },
             text = { Text("The account is removed from this phone. Nothing changes on the server.") },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton("Delete", {
                     confirmDelete = false
                     onDelete()
-                }) { Text("Delete") }
+                })
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { QuietButton("Cancel", { confirmDelete = false }) },
         )
     }
 }
@@ -239,7 +233,7 @@ fun FormField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
@@ -252,5 +246,17 @@ fun FormField(
         keyboardActions = keyboardActions,
         trailingIcon = trailingIcon,
         modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        // A plain filled field with its label inside; the label's colour marks focus and errors.
+        colors = TextFieldDefaults.colors(
+            unfocusedContainerColor = extras.key,
+            focusedContainerColor = extras.key,
+            errorContainerColor = extras.key,
+            unfocusedIndicatorColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.outline,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.outline,
+        ),
     )
 }

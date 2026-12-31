@@ -23,7 +23,7 @@ class AsterPhoneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Lets chrome://inspect, or adb forward to the devtools socket, reach the Aster tab's page.
+        // Lets chrome://inspect, or adb forward to the devtools socket, reach the Aster panel.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         Notifications.ensureChannels(this)
         SipEngine.start(this)

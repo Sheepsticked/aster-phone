@@ -13,29 +13,31 @@ import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,8 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -57,12 +59,9 @@ import androidx.core.content.UnusedAppRestrictionsConstants
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.asterphone.Notifications
-import app.asterphone.data.AsterServer
 import app.asterphone.data.PhoneContacts
-import app.asterphone.sip.AccountState
-import app.asterphone.sip.SipEngine
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** One item of the background checklist. [ok] is null when the app can't check it. */
 data class SetupCheck(
@@ -210,7 +209,7 @@ private fun buildChecks(
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         add(
-            SetupCheck("Bluetooth headsets", "Optional: lets calls use a Bluetooth headset.", granted(Manifest.permission.BLUETOOTH_CONNECT), false, "Allow") {
+            SetupCheck("Bluetooth headsets", "Lets calls use a Bluetooth headset.", granted(Manifest.permission.BLUETOOTH_CONNECT), false, "Allow") {
                 requestPermission(Manifest.permission.BLUETOOTH_CONNECT)
             },
         )
@@ -219,7 +218,7 @@ private fun buildChecks(
     add(
         SetupCheck(
             "Contacts",
-            "Optional: shows contact names for calls and suggests contacts as you type a number. Contacts stay on the phone.",
+            "Shows contact names for calls and suggests contacts as you type a number. Contacts stay on the phone.",
             granted(Manifest.permission.READ_CONTACTS),
             false,
             "Allow",
@@ -241,115 +240,73 @@ private suspend fun unusedAppRestrictionsStatus(context: Context): Int = suspend
     )
 }
 
+/** What the phone must allow so calls arrive while it sleeps. */
 @Composable
-fun SetupScreen(
-    checks: List<SetupCheck>,
-    accounts: List<AccountState>,
-    detailedLog: Boolean,
-    onDetailedLog: (Boolean) -> Unit,
-    asterServers: List<AsterServer>,
-    onOpenAsterPanels: () -> Unit,
-) {
-    val todo = checks.count { it.needsAction }
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+fun SetupScreen(checks: List<SetupCheck>, onBack: () -> Unit) = SubPage("Call readiness", onBack) {
+    val todo = checks.filter { it.needsAction }
+    val advised = checks.filter { !it.needsAction && it.ok != true }
+    val done = checks.filter { it.ok == true }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalDockSpace.current)) {
         item {
-            ScreenTitle("Setup")
-            Text(
-                if (todo == 0) "All set. Calls can arrive while the phone sleeps."
-                else "$todo ${if (todo == 1) "step needs" else "steps need"} attention so calls arrive while the phone sleeps.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (todo == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-            )
-        }
-        items(checks) { CheckCard(it) }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Accounts", style = MaterialTheme.typography.titleMedium)
-                    val enabled = accounts.filter { it.account.enabled }
-                    if (enabled.isEmpty()) Text("No account is turned on.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    enabled.forEach { state ->
-                        Row {
-                            StatusDot(state.status, Modifier.padding(top = 6.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(state.account.label, style = MaterialTheme.typography.bodyLarge)
-                                AccountStatus(state)
-                            }
-                        }
-                    }
-                    OutlinedButton(onClick = { SipEngine.refreshRegistrations() }) { Text("Register again now") }
-                }
+            val required = checks.filter { it.required && it.ok != null }
+            GroupRow(0, 1) {
+                ReadinessHead(
+                    done = required.count { it.ok == true },
+                    of = required.size,
+                    text = if (todo.isEmpty()) "All set. Calls can arrive while the phone sleeps."
+                    else "${todo.size} ${if (todo.size == 1) "step needs" else "steps need"} attention so calls arrive while the phone sleeps.",
+                )
             }
         }
-        item {
-            val found = asterServers.count { it.isAster }
-            Card(onClick = onOpenAsterPanels, modifier = Modifier.fillMaxWidth().testTag("aster-panels-row")) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Aster panels", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (found == 0) "None found" else "$found found",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Troubleshooting", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Detailed SIP log: writes every SIP message to the system log, readable with adb logcat. Leave it off otherwise.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = detailedLog, onCheckedChange = onDetailedLog, modifier = Modifier.testTag("detailed-log"))
-                }
+        checkGroup("Needs attention", todo)
+        checkGroup("Recommended", advised)
+        checkGroup("Done", done)
+    }
+}
+
+/** How far the required steps are: a bar with one piece for each of them. */
+@Composable
+private fun ReadinessHead(done: Int, of: Int, text: String) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(if (done == of) "Ready for calls" else "$done of $of steps done", style = MaterialTheme.typography.titleLarge)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(of) { step ->
+                val color by animateColorAsState(if (step < done) okColor else extras.keyPressed, tween(300), label = "step")
+                Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
             }
         }
     }
 }
 
+/** A titled group of checks, or nothing when there are none. */
+private fun LazyListScope.checkGroup(title: String, checks: List<SetupCheck>) {
+    if (checks.isEmpty()) return
+    item { GroupRow(0, checks.size + 1) { CardTitle(title) } }
+    itemsIndexed(checks) { index, check -> GroupRow(index + 1, checks.size + 1) { CheckRow(check) } }
+}
+
+/** One check. A finished one is only its title; the others say what they are for and offer the step to take. */
 @Composable
-private fun CheckCard(check: SetupCheck) {
-    val colors = if (check.needsAction) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-    } else {
-        CardDefaults.cardColors()
-    }
-    Card(Modifier.fillMaxWidth(), colors = colors) {
-        Row(Modifier.padding(16.dp)) {
-            val (icon, tint, description) = when {
-                check.ok == true -> Triple(Icons.Filled.CheckCircle, CallGreen, "Done")
-                check.needsAction -> Triple(Icons.Filled.Warning, MaterialTheme.colorScheme.error, "Needs action")
-                else -> Triple(Icons.Filled.Info, MaterialTheme.colorScheme.onSurfaceVariant, if (check.ok == null) "Check yourself" else "Optional")
-            }
-            Icon(icon, contentDescription = description, tint = tint)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(check.title, style = MaterialTheme.typography.titleMedium)
-                Text(check.detail, style = MaterialTheme.typography.bodyMedium)
-                if (check.ok != true) {
-                    Spacer(Modifier.height(8.dp))
-                    if (check.needsAction) {
-                        Button(
-                            onClick = check.action,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ),
-                        ) { Text(check.actionLabel) }
-                    } else {
-                        OutlinedButton(onClick = check.action) { Text(check.actionLabel) }
-                    }
-                }
+private fun CheckRow(check: SetupCheck) {
+    val done = check.ok == true
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        val (icon, tint, description) = when {
+            done -> Triple(Icons.Filled.Check, okColor, "Done")
+            check.needsAction -> Triple(Icons.Filled.Warning, MaterialTheme.colorScheme.error, "Needs action")
+            else -> Triple(Icons.Outlined.Info, MaterialTheme.colorScheme.onSurfaceVariant, if (check.ok == null) "Check yourself" else "Optional")
+        }
+        Box(Modifier.width(LEADING), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).align(if (done) Alignment.CenterVertically else Alignment.Top)) {
+            Text(check.title, style = MaterialTheme.typography.titleMedium)
+            if (!done) {
+                Text(check.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                if (check.needsAction) PrimaryButton(check.actionLabel, check.action)
+                else SecondaryButton(check.actionLabel, check.action)
             }
         }
     }

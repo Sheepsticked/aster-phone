@@ -1,9 +1,10 @@
 package app.asterphone.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,37 +18,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,12 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -72,15 +71,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.asterphone.R
 import app.asterphone.data.ContactDirectory
 import app.asterphone.data.SimLine
 import app.asterphone.data.SipAccount
+import app.asterphone.data.grouped
+import app.asterphone.data.numberGaps
 import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallInfo
 import app.asterphone.sip.CallPhase
@@ -106,6 +108,7 @@ fun DialerScreen(
     onPrefillConsumed: () -> Unit = {},
     simLine: SimLine? = null,
     onOpenSimLine: (SimLine) -> Unit = {},
+    copied: (() -> String?)? = rememberCopiedNumber(),
 ) {
     val usable = accounts.filter { it.account.enabled }
     val selected = dialerAccount(accounts, selectedAccountId)
@@ -115,6 +118,8 @@ fun DialerScreen(
     val matches = remember(number.text, contacts) { contacts.search(number.text.toString()) }
     val fill: (String) -> Unit = { number.setTextAndPlaceCursorAtEnd(SipAccount.cleanNumber(it)) }
     val pickContact = rememberContactPicker(fill)
+    val addContact = rememberContactAdder()
+    val country = rememberCountry()
     val haptics = rememberHaptics()
     // A number sent from elsewhere, such as a Recents entry, lands in the field once.
     LaunchedEffect(prefill) {
@@ -130,77 +135,83 @@ fun DialerScreen(
     }
 
     val empty = number.text.isBlank()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Size the keys to the space left over; on very small screens the dialer scrolls instead.
-        // The keypad and the call row are five rows of keys with gaps of 0.18 key between them.
-        val fixed = (if (call != null) 80.dp else 0.dp) + (if (simLine != null) SIM_LINE_SPACE else 0.dp) + 238.dp
-        val keySize = ((maxHeight - fixed) / 5.72f).coerceIn(52.dp, 78.dp)
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (call != null) ActiveCallBanner(call, onOpenCall)
-                AccountSwitcher(selected) { choosing = true }
-                if (simLine != null) SimLineRow(simLine) { onOpenSimLine(simLine) }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(12.dp))
-                NumberField(number)
-                Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    val best = matches.firstOrNull()
-                    when {
-                        best != null -> ContactSuggestion(
-                            match = best,
-                            more = matches.size - 1,
-                            onPick = { fill(best.contact.number) },
-                            onMore = { listingContacts = true },
-                        )
-                        onAllowContacts != null -> TextButton(onClick = onAllowContacts) {
-                            Icon(painterResource(R.drawable.ic_contacts), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Show contacts as you type")
-                        }
+    val dock = LocalDockSpace.current
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // The keys take their full size when the space above them still holds a number and a contact; on very small
+        // screens the dialer scrolls instead.
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val fixed = BAR_SPACE * fontScale + dock + KEYS_BOTTOM + (if (call != null) BANNER_SPACE else 0.dp)
+        val numberSpace = (if (maxHeight < 700.dp) 64.dp else 96.dp) * fontScale
+        val rowSpace = 72.dp * fontScale
+        val aboveKeys = numberSpace + rowSpace
+        val keySize = ((maxHeight - fixed - aboveKeys - KeyRowGap * 4) / 5).coerceIn(MIN_KEY, MAX_KEY)
+        val space = (maxHeight - fixed - (keySize + KeyRowGap) * 4 - keySize).coerceAtLeast(aboveKeys)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            AccountSwitcher(selected, simLine, onOpenSimLine) { choosing = true }
+            if (call != null) ActiveCallBanner(call, onOpenCall)
+            // The number stands in the middle, with what can be done about it right below; neither moves while typing.
+            val aboveNumber = minOf((space - numberSpace) / 2, space - numberSpace - rowSpace)
+            Box(Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().height(space)) {
+                NumberField(number, country, Modifier.padding(top = aboveNumber).height(numberSpace))
+                if (empty && onAllowContacts != null) {
+                    Box(Modifier.padding(top = aboveNumber).height(numberSpace).align(Alignment.TopCenter), contentAlignment = Alignment.Center) {
+                        QuietButton("Show contacts as you type", onAllowContacts)
                     }
                 }
-                DialPad(onKey = number::type, allowPlus = true, keySize = keySize)
-                Spacer(Modifier.height(keySize * 0.18f))
-                // The bottom row, where the thumb reaches easily: contacts, call and delete under * 0 #.
-                Row(horizontalArrangement = Arrangement.spacedBy(keySize * 0.36f), verticalAlignment = Alignment.CenterVertically) {
-                    RowButton("Contacts", R.drawable.ic_contacts, keySize, onClick = pickContact)
-                    // With an empty field, the first press brings back the last number dialled.
-                    CallButton(
-                        enabled = call == null && (!empty || lastDialed != null),
-                        size = keySize,
-                        description = if (empty && lastDialed != null) "Call last number" else "Call",
-                    ) {
+                Box(
+                    Modifier.padding(top = aboveNumber + numberSpace, start = ScreenPadding, end = ScreenPadding).height(rowSpace).padding(bottom = 8.dp).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val typed = SipAccount.cleanNumber(number.text.toString())
+                    when {
+                        matches.isNotEmpty() -> ContactSuggestion(
+                            match = matches.first(),
+                            more = matches.size - 1,
+                            onPick = { fill(matches.first().contact.number) },
+                            onMore = { listingContacts = true },
+                        )
+                        empty -> StartActions(
+                            lastDialed = lastDialed?.takeIf { call == null }?.let { grouped(it, country) },
+                            onRedial = { lastDialed?.let { onDial(selected.account.id, it) } },
+                            onPaste = copied?.let { read -> { read()?.let(fill) } },
+                        )
+                        typed.count { it.isDigit() } >= MIN_TO_SAVE -> ActionPill("Add to contacts", null, R.drawable.ic_person_add, onClick = { addContact(typed) })
+                    }
+                }
+            }
+            DialPad(onKey = number::type, allowPlus = true, keySize = keySize)
+            Spacer(Modifier.height(KeyRowGap))
+            // The bottom row, where the thumb reaches easily: contacts, call and delete, each under a column of keys.
+            Row(horizontalArrangement = Arrangement.spacedBy(KeyColumnGap), verticalAlignment = Alignment.CenterVertically) {
+                RowButton("Contacts", R.drawable.ic_contacts_outlined, onClick = pickContact, modifier = Modifier.size(keySize))
+                // With an empty field, the first press brings back the last number dialled.
+                RoundAction(
+                    label = if (empty && lastDialed != null) "Call last number" else "Call",
+                    icon = painterResource(R.drawable.ic_call),
+                    color = CallGreen,
+                    enabled = call == null && (!empty || lastDialed != null),
+                    size = keySize,
+                    onClick = {
                         haptics.tap()
                         if (empty) lastDialed?.let(number::setTextAndPlaceCursorAtEnd)
                         else onDial(selected.account.id, SipAccount.cleanNumber(number.text.toString()))
-                    }
-                    if (empty) {
-                        Spacer(Modifier.size(keySize))
-                    } else {
-                        // Tap deletes one character; holding clears the number.
-                        RowButton(
-                            "Delete",
-                            R.drawable.ic_backspace,
-                            keySize,
-                            onClick = {
-                                haptics.tap()
-                                number.deleteBack()
-                            },
-                            onLongClick = { number.clearText() },
-                            onLongClickLabel = "Clear number",
-                        )
-                    }
-                }
+                    },
+                )
+                // Tap deletes one character; holding clears the number. It only shows while there is something to delete.
+                RowButton(
+                    "Delete",
+                    R.drawable.ic_backspace,
+                    enabled = !empty,
+                    onClick = {
+                        haptics.tap()
+                        number.deleteBack()
+                    },
+                    onLongClick = { number.clearText() },
+                    onLongClickLabel = "Clear number",
+                    modifier = Modifier.size(keySize),
+                )
             }
+            Spacer(Modifier.height(KEYS_BOTTOM + dock))
         }
     }
 
@@ -250,63 +261,95 @@ private fun NoAccounts(anyAccounts: Boolean, onAddAccount: () -> Unit) {
     EmptyState(
         icon = R.drawable.ic_dialpad_outlined,
         title = if (anyAccounts) "All accounts are off" else "No accounts yet",
-        text = if (anyAccounts) "Turn an account on in the Accounts tab to make calls." else "Add your extension on the Aster server to start calling.",
-        modifier = Modifier.fillMaxSize(),
+        text = if (anyAccounts) "Turn an account on in Settings to make calls." else "Add your extension on the Aster server to start calling.",
+        modifier = Modifier.fillMaxSize().padding(bottom = LocalDockSpace.current),
         actionLabel = if (anyAccounts) null else "Add account",
         onAction = onAddAccount,
     )
 }
 
-/** Room the SIM line takes in the dialer: its height and the gap above it. */
-private val SIM_LINE_SPACE = 48.dp
+private val MAX_WIDTH = 480.dp
+private val MIN_KEY = 50.dp
+private val MAX_KEY = 84.dp
 
-/** Which Aster SIM the account calls out through; a quiet line, in the error colour when that SIM can't place calls. */
+/** Room for the account bar, the banner of a call and the gap under the call button. */
+private val BAR_SPACE = 80.dp
+private val BANNER_SPACE = 60.dp
+private val KEYS_BOTTOM = 14.dp
+
+/** Width of a digit as a share of the font size, with a little to spare. */
+private const val DIGIT_WIDTH = 0.6f
+private const val GAP_WIDTH = 0.27f
+
+/** Typed digits from which a number can be worth saving. */
+private const val MIN_TO_SAVE = 3
+
+/** What an empty dialer offers: calling [lastDialed] again and, when a phone number was copied, pasting it. */
 @Composable
-private fun SimLineRow(line: SimLine, onClick: () -> Unit) {
-    Text(
-        line.text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (line.problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = "Open in Aster", role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp)
-            .testTag("sim-line"),
-    )
+private fun StartActions(lastDialed: String?, onRedial: () -> Unit, onPaste: (() -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Together they are as wide as the account bar, with the room left for a long number.
+        if (lastDialed != null) ActionPill("Redial", lastDialed, R.drawable.ic_call, onRedial, Modifier.weight(1f, fill = onPaste != null))
+        if (onPaste != null) ActionPill("Paste", "Number", R.drawable.ic_content_paste, onPaste)
+    }
 }
 
-/** The SIP account calls go through, as a bar that opens the account list. */
+/** An action in the same shape as a suggested contact: a round icon, the [label] and what it acts on. */
 @Composable
-private fun AccountSwitcher(state: AccountState, onClick: () -> Unit) {
-    val background = MaterialTheme.colorScheme.surfaceContainerHigh
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = background,
-        modifier = Modifier.fillMaxWidth().testTag("account-switcher"),
+private fun ActionPill(label: String, detail: String?, @DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.floatingBar().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(start = 8.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AccountAvatar(state, selected = false, background = background)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(state.account.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) {
                 Text(
-                    "${state.account.username} · ${state.status.label()}",
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = state.statusColor(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Change account")
         }
     }
+}
+
+/** The SIP account calls go through, on top of the dialer; it opens the account list, and the button at its end the SIM's page in Aster. */
+@Composable
+private fun AccountSwitcher(state: AccountState, simLine: SimLine?, onOpenSimLine: (SimLine) -> Unit, onClick: () -> Unit) {
+    val failed = state.status == RegistrationStatus.Failed
+    val registered = state.status == RegistrationStatus.Registered
+    SwitcherBar(
+        title = state.account.label,
+        detail = state.account.username,
+        // The SIM only matters while the account can place calls.
+        status = if (registered && simLine != null) simLine.brief else state.status.label(),
+        statusColor = when {
+            failed -> MaterialTheme.colorScheme.error
+            registered && simLine?.problem == true -> extras.wait
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        chevronLabel = "Change account",
+        onClick = onClick,
+        modifier = Modifier.testTag("account-switcher").semantics { stateDescription = state.status.label() },
+        trailing = {
+            if (simLine != null) {
+                IconButton(
+                    onClick = { onOpenSimLine(simLine) },
+                    modifier = Modifier.testTag("sim-line").semantics { contentDescription = "${simLine.text}. Open in Aster" },
+                ) {
+                    val tint = if (simLine.problem) extras.wait else extras.accent
+                    Icon(painterResource(R.drawable.ic_sim_card), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                }
+            }
+        },
+    ) { AccountBadge(state, ring = extras.floating) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -360,15 +403,14 @@ fun AccountPicker(
     val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
     LazyColumn(Modifier.fillMaxWidth().testTag("account-list")) {
         item {
-            Text("Call from", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
+            Text("Call from", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp))
         }
         items(usable, key = { it.account.id }) { state ->
             val isSelected = state.account.id == selectedId
-            val background = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
             ListItem(
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(MaterialTheme.shapes.medium)
                     .semantics { selected = isSelected }
                     .combinedClickable(
                         role = Role.RadioButton,
@@ -377,64 +419,56 @@ fun AccountPicker(
                         onClick = { onSelect(state.account.id) },
                     )
                     .testTag("pick-${state.account.id}"),
-                colors = if (isSelected) ListItemDefaults.colors(containerColor = background) else transparent,
-                leadingContent = { AccountAvatar(state, isSelected, background) },
-                headlineContent = { Text(state.account.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = if (isSelected) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else transparent,
+                leadingContent = { AccountBadge(state, ring = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) },
+                headlineContent = { Text(state.account.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
                         Text("${state.account.username} · ${state.status.label()}", color = state.statusColor())
-                        if (state.detail.isNotEmpty()) Text(state.detail, color = state.statusColor())
+                        if (state.detail.isNotEmpty()) Text(state.detail)
                     }
                 },
-                trailingContent = if (isSelected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+                trailingContent = if (isSelected) ({ Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }) else null,
             )
         }
-        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+        item { RowDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
         item {
-            ListItem(
-                modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onAdd),
-                colors = transparent,
-                leadingContent = { RowIcon { Icon(Icons.Filled.Add, contentDescription = null) } },
-                headlineContent = { Text("Add account") },
-            )
+            AddRow("Add account", onAdd, Modifier.padding(horizontal = 8.dp).clip(MaterialTheme.shapes.medium))
         }
         item {
             ListItem(
-                modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onManage),
+                modifier = Modifier.padding(horizontal = 8.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onManage),
                 colors = transparent,
-                leadingContent = { RowIcon { Icon(painterResource(R.drawable.ic_manage_accounts_outlined), contentDescription = null) } },
-                headlineContent = { Text("Manage accounts") },
+                leadingContent = { RowIcon(painterResource(R.drawable.ic_manage_accounts_outlined)) },
+                headlineContent = { Text("Manage accounts", style = MaterialTheme.typography.titleMedium) },
                 supportingContent = if (offCount > 0) ({ Text("$offCount turned off") }) else null,
             )
         }
     }
 }
 
-/** Centres an icon in the avatar's width so it lines up with the account rows. */
-@Composable
-private fun RowIcon(icon: @Composable () -> Unit) {
-    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { icon() }
-}
-
 @Composable
 private fun AccountState.statusColor(): Color =
     if (status == RegistrationStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
 
-/** A plain round icon button the size of a key, for the row beside the call button. */
+/** An icon button beside the call button. */
 @Composable
 private fun RowButton(
     label: String,
     @DrawableRes icon: Int,
-    size: Dp,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
 ) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier
-            .size(size)
+        modifier
+            .alpha(if (enabled) 1f else 0f)
+            .pressScale(source, 0.92f)
             .clip(CircleShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+            .combinedClickable(source, ripple(), enabled = enabled, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
             .semantics {
                 contentDescription = label
                 role = Role.Button
@@ -445,46 +479,39 @@ private fun RowButton(
     }
 }
 
-@Composable
-private fun CallButton(enabled: Boolean, size: Dp, description: String, onClick: () -> Unit) {
-    FilledIconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(size),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = CallGreen,
-            contentColor = Color.White,
-            disabledContainerColor = CallGreen.copy(alpha = 0.35f),
-            disabledContentColor = Color.White.copy(alpha = 0.85f),
-        ),
-    ) {
-        Icon(painterResource(R.drawable.ic_call), contentDescription = description, modifier = Modifier.size(32.dp))
-    }
-}
-
 /** The number being dialled, with a cursor and paste; the keypad types into it, so the system keyboard stays hidden. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun NumberField(state: TextFieldState, modifier: Modifier = Modifier) {
+private fun NumberField(state: TextFieldState, country: String, modifier: Modifier = Modifier) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val text = state.text
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val gaps = remember(text, country) { numberGaps(text.toString(), country).size }
+        // As large as the row allows; long numbers shrink to stay in view, down to a size that is still easy to read.
+        val digit = minOf(maxHeight * 0.68f, maxWidth / (text.length.coerceAtLeast(1) * DIGIT_WIDTH + gaps * GAP_WIDTH)).coerceAtLeast(24.dp)
+        val fontSize = with(LocalDensity.current) { digit.toSp() }
         InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
             BasicTextField(
                 state = state,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Number" }.testTag("number"),
                 lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = (if (text.length > 14) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
-                    .copy(textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // The gaps are only shown; the number itself stays as typed.
+                outputTransformation = { numberGaps(asCharSequence().toString(), country).asReversed().forEach { insert(it, " ") } },
+                textStyle = MaterialTheme.typography.displaySmall.copy(
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.2f,
+                    letterSpacing = 0.sp,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                // An empty field shows nothing, not a lone cursor.
+                cursorBrush = SolidColor(if (text.isEmpty()) Color.Transparent else MaterialTheme.colorScheme.primary),
             )
         }
     }
@@ -498,17 +525,20 @@ private fun ActiveCallBanner(call: CallInfo, onOpenCall: () -> Unit) {
         seconds != null -> "Back to call · ${formatDuration(seconds)}"
         else -> "Back to call"
     }
-    Surface(
-        onClick = onOpenCall,
-        color = CallBannerGreen,
-        contentColor = Color.White,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        Modifier
+            .padding(start = ScreenPadding, end = ScreenPadding, bottom = 12.dp)
+            .widthIn(max = MAX_WIDTH)
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(CallGreenDeep)
+            .clickable(role = Role.Button, onClick = onOpenCall)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Call, contentDescription = null)
-            Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.titleMedium)
-        }
+        Icon(Icons.Filled.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = Color.White)
     }
 }

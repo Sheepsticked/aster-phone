@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -15,8 +17,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,7 +26,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,8 +48,8 @@ import app.asterphone.data.AsterAddress
 import app.asterphone.data.AsterServer
 
 /**
- * The Aster tab: the server it shows in a bar above the page, with the list of servers behind the bar. While no server has an Aster
- * the list is the whole tab. [sheetOpen] shows the list over the page.
+ * The Aster tab: the server it shows on a bar above the panel, with the list of servers behind it. While no server has an Aster
+ * the list is the whole page. [sheetOpen] shows the list over the page.
  */
 @Composable
 fun AsterPanelTab(
@@ -64,10 +64,11 @@ fun AsterPanelTab(
         AsterNoServers(servers, actions)
         return
     }
-    // Back walks back through the panel's own pages before it does what it does on the other tabs.
+    // Back walks back through the panel's own pages before it leaves the tab.
     BackHandler(enabled = host.canGoBack, onBack = host::goBack)
-    Column(Modifier.fillMaxSize().imePadding()) {
-        AsterServerBar(current, onClick = actions.openSheet, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    val below = PaddingValues(bottom = LocalDockSpace.current + 10.dp)
+    Column(Modifier.fillMaxSize().padding(below).consumeWindowInsets(below).imePadding()) {
+        AsterServerBar(current, actions.openSheet)
         AsterWebPanel(host, address, onChangeAddress = { actions.edit(current) }, Modifier.weight(1f).fillMaxWidth())
     }
     if (sheetOpen) AsterServerSheet(servers, current.key, actions)
@@ -154,14 +155,12 @@ fun AsterAddressScreen(
         topBar = {
             TopAppBar(
                 title = { Text(if (server == null) "Add Aster panel" else if (server.added) "Edit Aster panel" else "Aster address") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
+                navigationIcon = { BackButton(onClose) },
                 actions = {
                     if (onRemove != null) {
-                        IconButton(onClick = { confirmRemove = true }) { Icon(Icons.Filled.Delete, contentDescription = "Remove") }
+                        IconButton(onClick = { confirmRemove = true }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove") }
                     }
-                    TextButton(onClick = ::save) { Text(if (server == null) "Add" else "Save") }
+                    QuietButton(if (server == null) "Add" else "Save", ::save)
                 },
             )
         },
@@ -191,7 +190,7 @@ fun AsterAddressScreen(
                 keyboardActions = KeyboardActions(onGo = { save() }),
             )
             if (onUseDefault != null) {
-                TextButton(onClick = onUseDefault) { Text("Use ${AsterAddress.shortName(server?.defaultAddress.orEmpty())}") }
+                QuietButton("Use ${AsterAddress.shortName(server?.defaultAddress.orEmpty())}", onUseDefault)
             }
         }
     }
@@ -202,12 +201,12 @@ fun AsterAddressScreen(
             title = { Text("Remove ${server?.name.orEmpty()}?") },
             text = { Text("The panel is taken off this phone's list. Nothing changes on the server.") },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton("Remove", {
                     confirmRemove = false
                     onRemove?.invoke()
-                }) { Text("Remove") }
+                })
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+            dismissButton = { QuietButton("Cancel", { confirmRemove = false }) },
         )
     }
 }

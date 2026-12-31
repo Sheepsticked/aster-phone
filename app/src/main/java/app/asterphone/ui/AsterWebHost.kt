@@ -34,7 +34,7 @@ import java.io.ByteArrayInputStream
 enum class PanelStatus { Loading, Ready, Failed }
 
 /**
- * Owns the web view behind the Aster tab. There is one view at a time, locked to one panel's address. The page keeps a live
+ * Owns the web view behind the Aster page. There is one view at a time, locked to one panel's address. The page keeps a live
  * connection to the server for as long as the view exists, so the view is dropped whenever the app leaves the foreground or another
  * panel is chosen, and made again, on the same page and with the same back history, when its panel is next shown. What each panel
  * left behind is kept in memory by its address.

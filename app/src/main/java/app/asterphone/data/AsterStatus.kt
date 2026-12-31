@@ -22,12 +22,15 @@ data class AsterSnapshot(val phones: List<AsterPhone>, val modems: List<AsterMod
 /** Whose route to look up: the SIP account's extension, and the panel of the Aster on the account's own server. */
 data class SimQuery(val username: String, val panel: AsterOrigin)
 
-/** The line under the account bar: which SIM the selected account calls out through. */
+/** The line in the account bar: which SIM the selected account calls out through. */
 sealed interface SimLine {
     /** The page of the Aster panel that has more about it. */
     val path: String
 
     val text: String
+
+    /** [text] in as few words as tell the SIM apart. */
+    val brief: String get() = text
 
     /** True when the line should look like a problem. */
     val problem: Boolean
@@ -39,10 +42,12 @@ sealed interface SimLine {
         override val text
             get() = if (!problem) {
                 // A wrapped line breaks before a separator, never after it.
-                "Calls go out through " + listOfNotNull(modem.id, modem.provider, modem.phoneNumber).joinToString(" ·\u00A0")
+                "Via " + listOfNotNull(modem.id, modem.provider, modem.phoneNumber).joinToString(" ·\u00A0")
             } else {
                 "${modem.id} is not ready (${modem.state.replace('-', ' ')})"
             }
+        override val brief
+            get() = if (problem) "${modem.id}: ${modem.state.replace('-', ' ')}" else listOfNotNull(modem.id, modem.phoneNumber ?: modem.provider).joinToString(" · ")
     }
 
     /** The phone has no modem to call out through. */

@@ -53,9 +53,9 @@ Video, messages and encrypted calls are not supported.
 
 1. Download the APK from the [latest release](https://github.com/Sheepsticked/aster-phone/releases/latest) and open it
    on the phone. Allow the installation if Android asks.
-2. On the **Accounts** tab, tap **Add account**. Enter the extension, the password and the server address, for example
+2. Open **Settings → Accounts** and tap **Add account**. Enter the extension, the password and the server address, for example
    `192.0.2.10`. The default port `5060` and UDP work for most servers.
-3. On the **Setup** tab, fix every item marked in red. Without this, Android can stop the app and you will miss calls.
+3. Open **Settings → Call readiness** and fix every item under **Needs attention**. Without this, Android can stop the app and you will miss calls.
 4. On a Samsung phone, also add the app to **Settings → Battery → Background usage limits → Never sleeping apps**.
 
 When the account shows **Registered**, you can make and receive calls.
@@ -66,7 +66,10 @@ When the account shows **Registered**, you can make and receive calls.
 ## Usage
 
 - **Change the account:** tap the account at the top of the dialer. Hold an account in the list to edit it.
-- **Call back:** on the **Recents** tab, tap the phone icon. Tap the entry itself to put the number in the dialer.
+- **Call the last number again:** tap **Redial** on the empty keypad. When you have copied a phone number, **Paste** stands next to it.
+- **Save a number:** type it and tap **Add to contacts**.
+- **Call back:** on the **Recents** tab, tap the phone icon. Tap the entry itself to put the number in the dialer, or hold it to
+  call through another account or copy the number.
 - **Hide the background notification:** tap **Hide** on it. Calls still arrive, and you still see notifications about
   calls and connection problems.
 
@@ -77,11 +80,11 @@ If your server runs Aster, the app finds it by itself. Open the **Aster** tab an
 The dialer then shows which modem and SIM the selected account uses for calls. The line is red when the modem is not
 ready.
 
-If Aster is not found, for example because it uses another port, see [Aster tab](docs/ASTER.md).
+If Aster is not found, for example because it uses another port, see [Aster page](docs/ASTER.md).
 
 ## Troubleshooting
 
-If calls do not arrive, check the **Setup** tab first. For other problems and the recommended Asterisk settings, see
+If calls do not arrive, check **Settings → Call readiness** first. For other problems and the recommended Asterisk settings, see
 [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 If this does not help, [open an issue](https://github.com/Sheepsticked/aster-phone/issues). Do not include passwords or

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same as the page colours in Theme.kt, so a window opens without a flash. -->
+    <color name="page">#17212B</color>
+    <color name="call_page">#214B72</color>
+</resources>

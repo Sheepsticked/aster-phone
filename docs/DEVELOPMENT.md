@@ -22,7 +22,7 @@ The APK is in `app/build/outputs/apk/debug/`. The debug app has a blue icon and 
 These tests run without a phone. They also save a picture of every screen in `app/build/screenshots/`. The images in
 `docs/screenshots/` are copies of some of them.
 
-The layout of the Aster tab is tested on a phone or an emulator:
+The layout of the Aster page is tested on a phone or an emulator:
 
 ```sh
 ./gradlew connectedDebugAndroidTest

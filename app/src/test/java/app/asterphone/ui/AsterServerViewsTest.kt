@@ -64,7 +64,7 @@ class AsterServerViewsTest {
     @Test
     fun theBarSaysWhenTheServerCantBeReached() {
         compose.setContent { AsterPhoneTheme { AsterServerBar(spare, onClick = {}) } }
-        compose.onNodeWithText("192.0.2.40 · Not reachable").assertIsDisplayed()
+        compose.onNodeWithText("Not reachable").assertIsDisplayed()
     }
 
     @Test

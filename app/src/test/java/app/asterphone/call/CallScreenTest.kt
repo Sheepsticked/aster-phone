@@ -1,15 +1,15 @@
 package app.asterphone.call
 
 import android.app.Application
-import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.assertAll
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -118,30 +118,30 @@ class CallScreenTest {
     }
 
     @Test
-    fun chipNamesTheAccountAndItsExtension() {
+    fun accountLineNamesTheAccountAndItsExtension() {
         show(Samples.connected)
-        compose.onNodeWithTag("account-chip").assertExists()
+        compose.onNodeWithTag("account-line").assertExists()
         compose.onNodeWithText("GSM line · 502").assertExists()
     }
 
     @Test
-    fun chipShowsOnlyTheLabelWithoutAnExtension() {
+    fun accountLineShowsOnlyTheLabelWithoutAnExtension() {
         show(Samples.incoming.copy(accountExtension = ""))
         compose.onNodeWithText("Office").assertExists()
         compose.onNodeWithText("Office · 501").assertDoesNotExist()
     }
 
     @Test
-    fun chipDoesNotRepeatAnExtensionUsedAsTheLabel() {
+    fun accountLineDoesNotRepeatAnExtensionUsedAsTheLabel() {
         show(Samples.incoming.copy(accountLabel = "501", accountExtension = "501"))
         compose.onNodeWithText("501").assertExists()
         compose.onNodeWithText("501 · 501").assertDoesNotExist()
     }
 
     @Test
-    fun noChipWithoutAnAccount() {
+    fun noAccountLineWithoutAnAccount() {
         show(Samples.incoming.copy(accountLabel = "", accountExtension = "", accountId = null))
-        compose.onNodeWithTag("account-chip").assertDoesNotExist()
+        compose.onNodeWithTag("account-line").assertDoesNotExist()
     }
 
     @Test
@@ -157,10 +157,10 @@ class CallScreenTest {
     @Test
     fun failedCallOffersCloseAndCallAgain() {
         show(Samples.failed)
-        compose.onNodeWithText("Close").assertExists()
+        compose.onNodeWithContentDescription("Close").assertExists()
         compose.onNodeWithContentDescription("Call again").assertExists()
         compose.onNodeWithContentDescription("Call again").performClick()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         assertEquals(listOf("again", "close"), events)
     }
 
@@ -168,7 +168,7 @@ class CallScreenTest {
     fun failedIncomingCallOffersOnlyClose() {
         show(Samples.failed.copy(incoming = true))
         compose.onNodeWithContentDescription("Call again").assertDoesNotExist()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         assertEquals(listOf("close"), events)
     }
 
@@ -189,7 +189,7 @@ class CallScreenTest {
     fun normalEndSaysCallEndedWithoutButtons() {
         show(Samples.connected.copy(phase = CallPhase.Ended, connectedAt = null))
         compose.onNodeWithText("Call ended").assertExists()
-        compose.onNodeWithText("Close").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").assertDoesNotExist()
         compose.onNodeWithContentDescription("Call again").assertDoesNotExist()
     }
 

@@ -2,9 +2,9 @@
 
 ## Calls do not arrive
 
-1. On the **Setup** tab, fix every item marked in red.
+1. Under **Settings → Call readiness**, fix every item under **Needs attention**.
 2. On a Samsung phone, add the app to **Settings → Battery → Background usage limits → Never sleeping apps**.
-3. Check that the account shows **Registered** on the **Accounts** tab. If not, check the password, the server address
+3. Check that the account shows **Registered** under **Settings → Accounts**. If not, check the password, the server address
    and the Wi-Fi or VPN connection.
 4. After a reboot, unlock the phone once. The app cannot start before that.
 
@@ -51,5 +51,5 @@ bind = 0.0.0.0:5060
 
 ## See the SIP messages
 
-Turn on **Detailed SIP log** on the **Setup** tab and read the log with `adb logcat`. Turn it off when you are done. The
+Turn on **Detailed SIP log** under **Settings** and read the log with `adb logcat`. Turn it off when you are done. The
 log contains phone numbers and server addresses, so remove them before you share it.

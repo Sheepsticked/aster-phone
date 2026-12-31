@@ -44,7 +44,7 @@ object PhoneContacts {
     fun allowed(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-    /** Whether the dialer already asked for contacts; after that only the Setup tab offers it. */
+    /** Whether the dialer already asked for contacts; after that only the readiness page offers it. */
     fun asked(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ASKED, false)
 
     fun setAsked(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ASKED, true) }

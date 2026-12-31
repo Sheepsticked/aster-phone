@@ -1,6 +1,7 @@
 package app.asterphone.ui
 
 import android.app.Application
+import android.provider.ContactsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,10 +16,13 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,8 +32,9 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
-import app.asterphone.data.ContactDirectory
 import app.asterphone.data.AsterModem
+import androidx.test.core.app.ApplicationProvider
+import app.asterphone.data.ContactDirectory
 import app.asterphone.data.PhoneContact
 import app.asterphone.data.SimLine
 import app.asterphone.data.SipAccount
@@ -42,6 +47,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -67,6 +73,7 @@ class DialerScreenTest {
         askForContacts: Boolean = false,
         prefill: String? = null,
         simLine: SimLine? = null,
+        copied: (() -> String?)? = null,
     ) {
         compose.setContent {
             var selected by remember { mutableStateOf(remembered) }
@@ -92,6 +99,7 @@ class DialerScreenTest {
                     onPrefillConsumed = { pending = null },
                     simLine = simLine,
                     onOpenSimLine = { openedSimLines += it },
+                    copied = copied,
                 )
             }
         }
@@ -99,10 +107,12 @@ class DialerScreenTest {
 
     private fun press(keys: String) = keys.forEach { compose.onNodeWithTag("key-$it").performClick() }
 
-    private fun assertNumber(expected: String) = compose.onNodeWithTag("number").assert(hasText(expected))
+    private fun assertNumber(expected: String) = compose.onNodeWithTag("number").assert(
+        SemanticsMatcher("shows $expected apart from gaps") { it.config[SemanticsProperties.EditableText].text.replace(" ", "") == expected },
+    )
 
-    private fun assertAccount(label: String, status: String) =
-        compose.onNodeWithTag("account-switcher").assert(hasText(label)).assert(hasText(status, substring = true))
+    private fun assertAccount(label: String, number: String, status: String) =
+        compose.onNodeWithTag("account-switcher").assert(hasText(label)).assert(hasText(number)).assert(hasText(status))
 
     private fun hasLongClickLabel(label: String) =
         SemanticsMatcher("has long-click label $label") {
@@ -122,7 +132,7 @@ class DialerScreenTest {
     @Test
     fun showsTheAccountEvenWhenThereIsOnlyOne() {
         show(accounts = Samples.accounts.take(1))
-        assertAccount("Office", "501 · Registered")
+        assertAccount("Office", "501", "Registered")
         press("7")
         compose.onNodeWithContentDescription("Call").performClick()
         assertEquals(listOf("a1" to "7"), dialed)
@@ -131,14 +141,14 @@ class DialerScreenTest {
     @Test
     fun switchesAccountsFromTheList() {
         show()
-        assertAccount("Office", "Registered")
+        assertAccount("Office", "501", "Registered")
         openAccounts()
         compose.onNodeWithTag("pick-a1").assertIsSelected()
         compose.onNodeWithTag("pick-a2").assertIsNotSelected()
         compose.onNodeWithText("SIP 403 Forbidden", substring = true).assertExists()
         compose.onNodeWithTag("pick-a2").performClick()
         compose.onNodeWithTag("account-list").assertDoesNotExist()
-        assertAccount("GSM line", "502 · Not registered")
+        assertAccount("GSM line", "502", "Not registered")
         press("42")
         compose.onNodeWithContentDescription("Call").performClick()
         assertEquals(listOf("a2"), chosen)
@@ -154,7 +164,7 @@ class DialerScreenTest {
         assertEquals(listOf("a2"), edited)
         assertTrue(chosen.isEmpty())
         compose.onNodeWithTag("account-list").assertDoesNotExist()
-        assertAccount("Office", "Registered")
+        assertAccount("Office", "501", "Registered")
     }
 
     @Test
@@ -172,19 +182,19 @@ class DialerScreenTest {
         openAccounts()
         compose.onNodeWithTag("account-list").performScrollToNode(hasTestTag("pick-x30"))
         compose.onNodeWithTag("pick-x30").performClick()
-        assertAccount("Line 30", "630 · Registered")
+        assertAccount("Line 30", "630", "Registered")
     }
 
     @Test
     fun usesTheRememberedAccount() {
         show(remembered = "a2")
-        assertAccount("GSM line", "Not registered")
+        assertAccount("GSM line", "502", "Not registered")
     }
 
     @Test
     fun ignoresARememberedAccountThatIsOff() {
         show(remembered = "a3")
-        assertAccount("Office", "Registered")
+        assertAccount("Office", "501", "Registered")
     }
 
     @Test
@@ -276,7 +286,7 @@ class DialerScreenTest {
         assertNumber("12")
         compose.onNodeWithContentDescription("Delete").performTouchInput { longClick() }
         assertNumber("")
-        compose.onNodeWithContentDescription("Delete").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Delete").assertIsNotEnabled()
     }
 
     @Test
@@ -284,14 +294,79 @@ class DialerScreenTest {
         show(contacts = Samples.contacts)
         compose.onNodeWithTag("suggestion").assertDoesNotExist()
         press("7946")
-        compose.onNodeWithTag("suggestion").assert(hasText("Alice Smith", substring = true))
-        compose.onNodeWithTag("suggestion").performClick()
+        compose.onAllNodesWithTag("suggestion").onFirst().assert(hasText("Alice Smith", substring = true)).performClick()
         assertNumber("+442079460018")
         compose.onNodeWithContentDescription("Call").performClick()
         assertEquals(listOf("a1" to "+442079460018"), dialed)
     }
 
     @Test
+    fun aLongNumberIsShownInGroupsButDialledAsTyped() {
+        show()
+        press("2025550143")
+        compose.onNodeWithTag("number").assert(hasText("202 555 0143"))
+        compose.onNodeWithContentDescription("Call").performClick()
+        assertEquals(listOf("a1" to "2025550143"), dialed)
+    }
+
+    @Test
+    fun theNumberStandsInTheMiddleBetweenTheAccountAndTheKeys() {
+        show()
+        press("501")
+        val above = compose.onNodeWithTag("account-switcher").fetchSemanticsNode().boundsInRoot.bottom
+        val below = compose.onNodeWithTag("key-1").fetchSemanticsNode().boundsInRoot.top
+        val number = compose.onNodeWithTag("number").fetchSemanticsNode().boundsInRoot.center.y
+        val density = compose.density.density
+        assertTrue(kotlin.math.abs(number - (above + below) / 2) < 12 * density)
+    }
+
+    @Test
+    fun redialCallsTheLastNumberAtOnceAndLeavesWhenTyping() {
+        show(lastDialed = "600")
+        compose.onNodeWithText("Redial").performClick()
+        assertEquals(listOf("a1" to "600"), dialed)
+        press("7")
+        compose.onNodeWithText("Redial").assertDoesNotExist()
+    }
+
+    @Test
+    fun redialIsNotOfferedDuringACall() {
+        show(lastDialed = "600", call = Samples.connected)
+        compose.onNodeWithText("Redial").assertDoesNotExist()
+    }
+
+    @Test
+    fun aCopiedNumberIsPastedWithOneTap() {
+        show(copied = { "+1 (234) 567-890" })
+        compose.onNodeWithText("Paste").performClick()
+        assertNumber("+1234567890")
+        assertTrue(dialed.isEmpty())
+        compose.onNodeWithText("Paste").assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnknownNumberCanBeSavedButAKnownOneIsNamed() {
+        show(contacts = Samples.contacts)
+        press("88")
+        compose.onNodeWithText("Add to contacts").assertDoesNotExist()
+        press("8")
+        compose.onNodeWithText("Add to contacts").performClick()
+        val opened = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals("888", opened.getStringExtra(ContactsContract.Intents.Insert.PHONE))
+        compose.onNodeWithContentDescription("Delete").performTouchInput { longClick() }
+        press("7946")
+        compose.onNodeWithText("Add to contacts").assertDoesNotExist()
+        compose.onNodeWithTag("suggestion").assertExists()
+    }
+
+    @Test
+    fun onlyPlainNumbersCountAsCopiedNumbers() {
+        listOf("600", "+1 (234) 567-890", "020 7946 0999").forEach { assertTrue(it, looksLikeNumber(it)) }
+        listOf("", "12", "call 600", "192.0.2.10:5060", "1234567890123456").forEach { assertTrue(it, !looksLikeNumber(it)) }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
     fun otherMatchingContactsAreOneTapAway() {
         show(contacts = Samples.contacts)
         press("7946")
@@ -344,7 +419,7 @@ class DialerScreenTest {
     @Test
     fun deleteAndContactsSitBesideTheCallButton() {
         show()
-        compose.onNodeWithContentDescription("Delete").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Delete").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Contacts").assertExists()
         press("12")
         val call = compose.onNodeWithContentDescription("Call").fetchSemanticsNode().boundsInRoot
@@ -400,19 +475,20 @@ class DialerScreenTest {
     @Test
     fun showsWhichSimTheCallsGoOutThrough() {
         show(simLine = readySim)
-        compose.onNodeWithTag("sim-line").assert(hasText("Calls go out through gsm1 ·\u00A0Example Mobile ·\u00A0+1234567890"))
+        compose.onNodeWithTag("sim-line").assert(hasContentDescription("Via gsm1 ·\u00A0Example Mobile ·\u00A0+1234567890", substring = true))
+        compose.onNodeWithTag("account-switcher").assert(hasText("gsm1 · +1234567890"))
     }
 
     @Test
     fun saysWhenTheSimIsNotReady() {
         show(simLine = brokenSim)
-        compose.onNodeWithTag("sim-line").assert(hasText("gsm1 is not ready (no network)"))
+        compose.onNodeWithTag("account-switcher").assert(hasText("gsm1: no network"))
     }
 
     @Test
     fun saysWhenCallsStayInside() {
         show(simLine = SimLine.InternalOnly)
-        compose.onNodeWithTag("sim-line").assert(hasText("Internal calls only"))
+        compose.onNodeWithTag("account-switcher").assert(hasText("Internal calls only"))
     }
 
     @Test
@@ -421,6 +497,7 @@ class DialerScreenTest {
         compose.onNodeWithTag("sim-line").performClick()
         assertEquals(listOf<SimLine>(readySim), openedSimLines)
         assertEquals("/modems/gsm1", openedSimLines.single().path)
+        compose.onNodeWithTag("account-list").assertDoesNotExist()
     }
 
     @Test
@@ -430,5 +507,23 @@ class DialerScreenTest {
         assertNumber("7")
         compose.onNodeWithContentDescription("Call").performClick()
         assertEquals(listOf("a1" to "7"), dialed)
+    }
+
+    @Test
+    fun aFailedAccountSaysSoInsteadOfNamingItsSim() {
+        show(accounts = Samples.accounts.drop(1), simLine = readySim)
+        assertAccount("GSM line", "502", "Not registered")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun aSmallScreenKeepsTheAccountTheKeysAndTheCallButton() {
+        show(lastDialed = "600")
+        listOf("account-switcher", "key-1", "key-0").forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+        compose.onNodeWithContentDescription("Call last number").assertIsDisplayed()
+        press("1234567890")
+        compose.onNodeWithTag("number").assertIsDisplayed()
+        listOf("account-switcher", "key-1", "key-0").forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+        compose.onNodeWithContentDescription("Call").assertIsDisplayed()
     }
 }

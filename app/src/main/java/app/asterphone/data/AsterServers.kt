@@ -15,7 +15,7 @@ enum class AsterReach { Aster, NoAster, Unreachable }
 /** A panel the user added by hand; it isn't tied to any SIP account. */
 data class AddedPanel(val id: String, val address: String)
 
-/** What the Aster tab keeps between runs. A server is named by its key: see [AsterServers]. */
+/** What the Aster page keeps between runs. A server is named by its key: see [AsterServers]. */
 data class AsterPanelData(
     /** Addresses set by hand for the SIP server of some accounts, by host key. */
     val addresses: Map<String, String> = emptyMap(),
@@ -76,7 +76,7 @@ data class AsterPanelData(
     }
 }
 
-/** One entry of the Aster tab's list: the SIP server of some accounts, or a panel added by hand. */
+/** One entry of the Aster page's list: the SIP server of some accounts, or a panel added by hand. */
 data class AsterServer(
     val key: String,
     /** The accounts' names, e.g. "Office, Home"; for an added panel, its address. */
@@ -102,7 +102,7 @@ data class AsterServer(
     val detail: String get() = if (added) "Added panel" else if (custom) AsterAddress.shortName(address) else host
 }
 
-/** The list of servers the Aster tab offers, and how a server is picked from it. */
+/** The list of servers the Aster page offers, and how a server is picked from it. */
 object AsterServers {
     const val HOST = "host:"
     const val PANEL = "panel:"
@@ -205,7 +205,7 @@ object AsterPanelCodec {
         keys().asSequence().mapNotNull { key -> (opt(key) as? String)?.let { key to it } }.toMap()
 }
 
-/** The Aster tab's stored data, in plain preferences: none of it is a secret. */
+/** The Aster page's stored data, in plain preferences: none of it is a secret. */
 class AsterPanelSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("aster_panel", Context.MODE_PRIVATE)
     private val state = MutableStateFlow(AsterPanelCodec.decode(prefs.getString(DATA_KEY, null)))

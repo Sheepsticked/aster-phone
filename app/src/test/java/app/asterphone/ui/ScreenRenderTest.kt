@@ -4,16 +4,18 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.asterphone.call.CallScreen
@@ -34,6 +35,7 @@ import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallInfo
 import app.asterphone.sip.CallPhase
 import app.asterphone.sip.HistoryEntry
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,7 +43,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /** Renders every screen with sample data and saves PNGs under build/screenshots for review. */
 @RunWith(RobolectricTestRunner::class)
@@ -51,11 +52,16 @@ class ScreenRenderTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test fun dialer() = render("dialer") { App(Tab.Dial) { Dialer() } }
+    @Test fun dialer() = render("dialer") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018") } }
 
     @Test fun dialerOneAccount() = render("dialer-one") { App(Tab.Dial) { Dialer(Samples.accounts.take(1)) } }
 
-    @Test fun dialerTyped() = render("dialer-typed", before = { "1234567890".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+    @Test fun dialerTyped() = render("dialer-typed", before = { "2025550143".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
+        App(Tab.Dial) { Dialer() }
+    }
+
+    @Test
+    fun dialerLongNumber() = render("dialer-long-number", before = { "001234567890123456".forEach { compose.onNodeWithTag("key-$it").performClick() } }) {
         App(Tab.Dial) { Dialer() }
     }
 
@@ -70,7 +76,7 @@ class ScreenRenderTest {
 
     @Test
     fun accountPicker() = render("account-picker") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
             AccountPicker(Samples.threeAccounts, selectedId = "a1", offCount = 1, onSelect = {}, onAdd = {}, onManage = {}, onEdit = {})
         }
     }
@@ -79,11 +85,19 @@ class ScreenRenderTest {
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
     fun dialerMidPhone() = render("dialer-mid") { App(Tab.Dial) { Dialer() } }
 
+    @Test fun dialerRedialOnly() = render("dialer-redial-only") { App(Tab.Dial) { Dialer(copied = null) } }
+
     @Test fun dialerDark() = render("dialer-dark", dark = true) { App(Tab.Dial) { Dialer() } }
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
-    fun dialerSmallPhone() = render("dialer-small") { App(Tab.Dial) { Dialer() } }
+    fun dialerSmallPhone() = render("dialer-small") { App(Tab.Dial) { Dialer(lastDialed = "+442079460018") } }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun dialerTinyPhone() = render("dialer-tiny") { App(Tab.Dial) { Dialer(simLine = readySim) } }
+
+    @Test fun dialerNotRegistered() = render("dialer-not-registered") { App(Tab.Dial) { Dialer(Samples.accounts.drop(1)) } }
 
     @Test fun dialerDuringCall() = render("dialer-in-call") { App(Tab.Dial) { Dialer(call = Samples.connected) } }
 
@@ -131,17 +145,17 @@ class ScreenRenderTest {
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
     fun dialerSimSmallPhone() = render("dialer-sim-small") { App(Tab.Dial) { Dialer(simLine = readySim) } }
 
-    @Test fun recents() = render("recents") { App(Tab.Recents) { Recents(Samples.history()) } }
+    @Test fun recents() = render("recents") { App(Tab.Recents) { Recents(Samples.longHistory()) } }
 
-    @Test fun recentsDark() = render("recents-dark", dark = true) { App(Tab.Recents) { Recents(Samples.history()) } }
+    @Test fun recentsDark() = render("recents-dark", dark = true) { App(Tab.Recents) { Recents(Samples.longHistory()) } }
 
     @Test fun recentsEmpty() = render("recents-empty") { App(Tab.Recents) { Recents(emptyList()) } }
 
-    @Test fun accounts() = render("accounts") { App(Tab.Accounts) { Accounts(Samples.accounts) } }
+    @Test fun accounts() = render("accounts") { SystemBars(extras.groupedPage) { Accounts(Samples.accounts) } }
 
-    @Test fun accountsLargeFont() = render("accounts-large-font", fontScale = 1.3f) { App(Tab.Accounts) { Accounts(Samples.accounts) } }
+    @Test fun accountsLargeFont() = render("accounts-large-font", fontScale = 1.3f) { SystemBars(extras.groupedPage) { Accounts(Samples.accounts) } }
 
-    @Test fun accountsEmpty() = render("accounts-empty") { App(Tab.Accounts) { Accounts(emptyList()) } }
+    @Test fun accountsEmpty() = render("accounts-empty") { SystemBars(extras.groupedPage) { Accounts(emptyList()) } }
 
     @Test fun accountEdit() = render("account-edit") { SystemBars { AccountEditScreen(Samples.accounts[0].account, emptyList(), {}, {}, {}) } }
 
@@ -150,9 +164,17 @@ class ScreenRenderTest {
         SystemBars { AccountEditScreen(null, emptyList(), {}, {}, {}) }
     }
 
-    @Test fun setup() = render("setup") {
-        App(Tab.Setup, setupNeedsAction = true) { SetupScreen(Samples.checks, Samples.accounts, detailedLog = false, onDetailedLog = {}, asterServers = servers, onOpenAsterPanels = {}) }
-    }
+    @Test fun setup() = render("setup") { SystemBars(extras.groupedPage) { SetupScreen(Samples.checks, onBack = {}) } }
+
+    @Test fun setupDark() = render("setup-dark", dark = true) { SystemBars(extras.groupedPage) { SetupScreen(Samples.checks, onBack = {}) } }
+
+    @Test fun settings() = render("settings") { App(Tab.Settings) { Settings() } }
+
+    @Test fun settingsDark() = render("settings-dark", dark = true) { App(Tab.Settings) { Settings() } }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun settingsLargeFont() = render("settings-large-font", fontScale = 1.3f) { App(Tab.Settings) { Settings() } }
 
     private val officeHome = AsterServer("host:192.0.2.10", "Office, Home", "192.0.2.10", "http://192.0.2.10/", "http://192.0.2.10/", false, false, AsterReach.Aster)
     private val cabin = AsterServer("host:cabin.example.com", "Cabin", "cabin.example.com", "http://cabin.example.com:5099/", "http://cabin.example.com/", true, false, AsterReach.Aster)
@@ -165,20 +187,20 @@ class ScreenRenderTest {
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun asterAddress() = render("aster-address") { App(Tab.Aster) { AsterAddressScreen(cabin, {}, {}, null, {}) } }
+    fun asterAddress() = render("aster-address") { SystemBars { AsterAddressScreen(cabin, {}, {}, null, {}) } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun asterAddressDark() = render("aster-address-dark", dark = true) { App(Tab.Aster) { AsterAddressScreen(cabin, {}, {}, null, {}) } }
+    fun asterAddressDark() = render("aster-address-dark", dark = true) { SystemBars { AsterAddressScreen(cabin, {}, {}, null, {}) } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun asterAddressAddedPanel() = render("aster-address-added") { App(Tab.Aster) { AsterAddressScreen(added, {}, null, {}, {}) } }
+    fun asterAddressAddedPanel() = render("aster-address-added") { SystemBars { AsterAddressScreen(added, {}, null, {}, {}) } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
     fun asterAddressError() = render("aster-address-error", before = { compose.onNodeWithText("Add").performClick() }) {
-        App(Tab.Aster) { AsterAddressScreen(null, {}, null, null, {}) }
+        SystemBars { AsterAddressScreen(null, {}, null, null, {}) }
     }
 
     @Test
@@ -199,13 +221,13 @@ class ScreenRenderTest {
 
     @Composable
     private fun ServerBar(server: AsterServer) = Box(Modifier.fillMaxSize()) {
-        AsterServerBar(server, onClick = {}, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        AsterServerBar(server, onClick = {})
     }
 
     @Composable
     private fun ServerSheet(list: List<AsterServer>, currentKey: String?) = Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         AsterServerPicker(list, currentKey, onSelect = {}, onRecheck = {}, onEdit = {}, onAdd = {})
     }
@@ -240,11 +262,11 @@ class ScreenRenderTest {
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun asterUnreachable() = render("aster-unreachable") { App(Tab.Aster) { Unreachable() } }
+    fun asterUnreachable() = render("aster-unreachable") { SystemBars { Unreachable() } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
-    fun asterUnreachableDark() = render("aster-unreachable-dark", dark = true) { App(Tab.Aster) { Unreachable() } }
+    fun asterUnreachableDark() = render("aster-unreachable-dark", dark = true) { SystemBars { Unreachable() } }
 
     @Test
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
@@ -252,43 +274,50 @@ class ScreenRenderTest {
         App(Tab.Aster) { AsterUnreachableScreen("https://aster.example.com:8443/panel/", retrying = true, onRetry = {}, onChangeAddress = {}) }
     }
 
-    @Test
-    fun setupAsterRow() = render("setup-aster") {
-        App(Tab.Setup) { SetupScreen(Samples.checks.take(1), Samples.accounts.take(1), detailedLog = false, onDetailedLog = {}, asterServers = listOf(trunk), onOpenAsterPanels = {}) }
-    }
+    @Test fun incomingCall() = render("call-incoming") { Call(Samples.incoming) }
 
-    @Test fun incomingCall() = render("call-incoming") { SystemBars { Call(Samples.incoming) } }
+    @Test fun incomingCallDark() = render("call-incoming-dark", dark = true) { Call(Samples.incoming) }
 
-    @Test fun incomingCallDark() = render("call-incoming-dark", dark = true) { SystemBars { Call(Samples.incoming) } }
+    @Test fun connectedCall() = render("call-connected") { Call(Samples.connected) }
 
-    @Test fun connectedCall() = render("call-connected", dark = true) { SystemBars { Call(Samples.connected) } }
+    @Test fun connectedCallDark() = render("call-connected-dark", dark = true) { Call(Samples.connected) }
 
-    @Test fun heldCall() = render("call-hold") { SystemBars { Call(Samples.onHold) } }
+    @Test fun heldCall() = render("call-hold") { Call(Samples.onHold) }
 
     @Test
     fun callKeypad() = render("call-keypad", before = { compose.onNodeWithContentDescription("Keypad").performClick() }) {
-        SystemBars { Call(Samples.connected) }
+        Call(Samples.connected)
     }
 
-    @Test fun failedCall() = render("call-failed") { SystemBars { Call(Samples.failed) } }
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun twoCallsKeypadSmallPhone() = render("call-two-calls-keypad-small", before = { compose.onNodeWithContentDescription("Keypad").performClick() }) {
+        Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold)
+    }
 
-    @Test fun waitingCall() = render("call-waiting") { SystemBars { Call(Samples.connected, other = Samples.waiting) } }
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun connectedCallLargeFont() = render("call-connected-large-font", fontScale = 1.3f) { Call(Samples.connected) }
 
-    @Test fun waitingCallDark() = render("call-waiting-dark", dark = true) { SystemBars { Call(Samples.connected, other = Samples.waiting) } }
+    @Test fun failedCall() = render("call-failed") { Call(Samples.failed) }
+
+    @Test fun waitingCall() = render("call-waiting") { Call(Samples.connected, other = Samples.waiting) }
+
+    @Test fun waitingCallDark() = render("call-waiting-dark", dark = true) { Call(Samples.connected, other = Samples.waiting) }
 
     @Test
     fun waitingCallLargeFont() = render("call-waiting-large-font", fontScale = 1.3f) {
-        SystemBars { Call(Samples.connected, other = Samples.waiting) }
+        Call(Samples.connected, other = Samples.waiting)
     }
 
     @Test
     fun twoCalls() = render("call-two-calls") {
-        SystemBars { Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold) }
+        Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold)
     }
 
     @Test
     fun twoCallsKeypad() = render("call-two-calls-keypad", before = { compose.onNodeWithContentDescription("Keypad").performClick() }) {
-        SystemBars { Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold) }
+        Call(Samples.waiting.copy(phase = CallPhase.Connected, connectedAt = Samples.connected.connectedAt), other = Samples.onHold)
     }
 
     @Composable
@@ -298,34 +327,35 @@ class ScreenRenderTest {
         contacts: ContactDirectory = ContactDirectory(emptyList()),
         askForContacts: Boolean = false,
         simLine: SimLine? = null,
-    ) = DialerScreen(accounts, call, null, null, {}, { _, _ -> }, {}, {}, {}, {}, contacts, if (askForContacts) ({}) else null, simLine = simLine)
+        copied: (() -> String?)? = { null },
+        lastDialed: String = "600",
+    ) = DialerScreen(accounts, call, null, lastDialed, {}, { _, _ -> }, {}, {}, {}, {}, contacts, if (askForContacts) ({}) else null, simLine = simLine, copied = copied)
 
     @Composable
     private fun Recents(history: List<HistoryEntry>) = RecentsScreen(history, Samples.accounts, { _, _ -> }, { _, _ -> })
 
     @Composable
-    private fun Accounts(accounts: List<AccountState>) = AccountsScreen(accounts, {}, {}, { _, _ -> }, {})
+    private fun Accounts(accounts: List<AccountState>) = AccountsScreen(accounts, {}, {}, { _, _ -> }, {}, onBack = {})
+
+    @Composable
+    private fun Settings() = SettingsScreen(Samples.accounts, Samples.checks, detailedLog = false, onDetailedLog = {}, onOpen = {}, onEditAccount = {})
 
     @Composable
     private fun Unreachable() = AsterUnreachableScreen("http://192.0.2.10:5099/", retrying = false, onRetry = {}, onChangeAddress = {})
 
     @Composable
-    private fun Call(call: CallInfo, other: CallInfo? = null) = CallScreen(call, {}, {}, {}, {}, {}, {}, {}, {}, {}, other = other)
+    private fun Call(call: CallInfo, other: CallInfo? = null) = CallScreen(call, {}, {}, {}, {}, {}, {}, {}, {}, {}, other = other, insets = WindowInsets(top = 32.dp, bottom = 48.dp))
 
     /** Leaves room for the status bar above and the gesture bar below, which the test window doesn't draw. */
     @Composable
-    private fun SystemBars(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(top = 32.dp, bottom = 48.dp)) { content() }
+    private fun SystemBars(page: Color = MaterialTheme.colorScheme.background, content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().background(page).padding(top = 32.dp, bottom = 24.dp)) { content() }
     }
 
     /** The main window: a tab's content above the navigation bar, as the app shows it. */
     @Composable
-    private fun App(tab: Tab, setupNeedsAction: Boolean = false, content: @Composable () -> Unit) {
-        SystemBars {
-            Scaffold(bottomBar = { AppNavigationBar(tab, {}, setupNeedsAction, accountsNeedAction = true) }) { padding ->
-                Box(Modifier.padding(padding)) { content() }
-            }
-        }
+    private fun App(tab: Tab, content: @Composable () -> Unit) {
+        TabScaffold(tab, {}, settingsNeedAttention = true, missedCalls = if (tab == Tab.Recents) 0 else 2, insets = WindowInsets(top = 32.dp, bottom = 24.dp)) { content() }
     }
 
     private fun render(name: String, dark: Boolean = false, fontScale: Float = 1f, before: () -> Unit = {}, content: @Composable () -> Unit) {

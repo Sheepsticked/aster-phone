@@ -1,6 +1,6 @@
-# Aster tab
+# Aster page
 
-The tab shows the web interface of [Aster](https://github.com/Sheepsticked/aster) inside the app.
+The page shows the web interface of [Aster](https://github.com/Sheepsticked/aster) inside the app.
 
 ## Find your Aster
 
@@ -26,6 +26,6 @@ line to open the related page in Aster.
 
 The line is hidden when:
 
-- you are not signed in to Aster on the **Aster** tab
+- you are not signed in to Aster in the **Aster** tab
 - the account is not a phone of that Aster
 - Aster cannot be reached

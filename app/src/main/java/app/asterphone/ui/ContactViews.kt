@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.util.Log
 import android.widget.Toast
@@ -19,16 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,38 +54,35 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The best contact for the typed digits; [more] other matches open from the button on the right. */
+/** A contact for the typed digits; [more] other matches open from the button on the right. */
 @Composable
 fun ContactSuggestion(match: ContactMatch, more: Int, onPick: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onPick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("suggestion"),
+    Row(
+        modifier.floatingBar().clickable(onClick = onPick).heightIn(min = 56.dp).padding(start = 8.dp, end = if (more > 0) 4.dp else 22.dp).testTag("suggestion"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(match.contact.name, 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(match.contact.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    numberLine(match),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (more > 0) {
-                TextButton(
-                    onClick = onMore,
-                    modifier = Modifier.testTag("more-contacts").semantics {
-                        contentDescription = if (more == 1) "1 more contact" else "$more more contacts"
-                    },
-                ) {
-                    Text("+$more")
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                }
+        Avatar(match.contact.name, 40.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(match.contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                numberLine(match),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (more > 0) {
+            TextButton(
+                onClick = onMore,
+                shape = CircleShape,
+                modifier = Modifier.testTag("more-contacts").semantics {
+                    contentDescription = if (more == 1) "1 more contact" else "$more more contacts"
+                },
+            ) {
+                Text("+$more")
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
             }
         }
     }
@@ -103,15 +100,15 @@ fun ContactMatchesSheet(matches: List<ContactMatch>, onPick: (PhoneContact) -> U
             item {
                 Text(
                     if (matches.size == 1) "1 contact" else "${matches.size} contacts",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
                 )
             }
             itemsIndexed(matches) { index, match ->
                 ListItem(
                     modifier = Modifier
                         .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable {
                             scope.launch { sheetState.hide() }.invokeOnCompletion {
                                 onDismiss()
@@ -120,8 +117,8 @@ fun ContactMatchesSheet(matches: List<ContactMatch>, onPick: (PhoneContact) -> U
                         }
                         .testTag("contact-$index"),
                     colors = transparent,
-                    leadingContent = { Avatar(match.contact.name, 40.dp) },
-                    headlineContent = { Text(match.contact.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingContent = { Avatar(match.contact.name, LEADING) },
+                    headlineContent = { Text(match.contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(numberLine(match), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
@@ -147,6 +144,21 @@ private fun numberLine(match: ContactMatch): AnnotatedString {
 private fun highlighted(text: String, range: IntRange?, style: SpanStyle): AnnotatedString = buildAnnotatedString {
     append(text)
     if (range != null) addStyle(style, range.first, range.last + 1)
+}
+
+/** Opens the contacts app to save a number, as a new contact or in one that exists. */
+@Composable
+fun rememberContactAdder(): (String) -> Unit {
+    val context = LocalContext.current
+    return { number ->
+        val intent = Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE, number)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("ContactAdder", "No app to save contacts", e)
+            Toast.makeText(context, "No contacts app found", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 /** Opens the phone's contact picker; [onPicked] receives the chosen phone number. */

@@ -82,6 +82,7 @@ object SipEngine {
     private const val SETTINGS = "settings"
     private const val KEY_DETAILED_LOG = "detailed_sip_log"
     private const val KEY_DIAL_ACCOUNT = "dial_account"
+    private const val KEY_MISSED_SEEN = "missed_seen"
     private val AUDIO_CODECS = setOf("PCMU", "PCMA", "telephone-event")
     private val FINISHED = setOf(Call.State.End, Call.State.Error, Call.State.Released)
     private val RINGING = setOf(Call.State.IncomingReceived, Call.State.IncomingEarlyMedia)
@@ -145,6 +146,10 @@ object SipEngine {
     private val _dialAccount = MutableStateFlow<String?>(null)
     val dialAccount: StateFlow<String?> = _dialAccount.asStateFlow()
 
+    /** When the list of calls was last looked at; calls missed since then are new. */
+    private val _missedSeen = MutableStateFlow(0L)
+    val missedSeen: StateFlow<Long> = _missedSeen.asStateFlow()
+
     // Writes every SIP message to the system log, for troubleshooting over adb.
     private val _detailedLog = MutableStateFlow(false)
     val detailedLog: StateFlow<Boolean> = _detailedLog.asStateFlow()
@@ -158,6 +163,8 @@ object SipEngine {
         factory.enableLogcatLogs(true)
         _detailedLog.value = BuildConfig.DEBUG || settings().getBoolean(KEY_DETAILED_LOG, false)
         _dialAccount.value = settings().getString(KEY_DIAL_ACCOUNT, null)
+        // Calls from before the first start with this setting don't count as new.
+        if (settings().contains(KEY_MISSED_SEEN)) _missedSeen.value = settings().getLong(KEY_MISSED_SEEN, 0L) else markMissedSeen()
         applyLogLevel()
         // With no config file the Core keeps its database, including call history, in the app's files directory.
         core = factory.createCore(null, null, context)
@@ -276,6 +283,12 @@ object SipEngine {
     }
 
     @MainThread
+    fun markMissedSeen() {
+        val now = System.currentTimeMillis()
+        settings().edit { putLong(KEY_MISSED_SEEN, now) }
+        _missedSeen.value = now
+    }
+
     fun setDialAccount(id: String) {
         settings().edit { putString(KEY_DIAL_ACCOUNT, id) }
         _dialAccount.value = id

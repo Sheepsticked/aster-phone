@@ -37,6 +37,14 @@ object Samples {
         HistoryEntry("*97#", "*97#", "a1", "Office", incoming = false, missed = false, startMillis = at(3, 18, 0), durationSeconds = 0),
     )
 
+    /** Enough calls to fill a screen. */
+    fun longHistory(): List<HistoryEntry> = listOf(
+        HistoryEntry("Alice Smith", "+442079460018", "a1", "Office", incoming = true, missed = false, startMillis = at(0, 18, 20), durationSeconds = 312),
+    ) + history().take(2) + listOf(
+        HistoryEntry("Bob Jones", "+12025550143", "a1", "Office", incoming = false, missed = false, startMillis = at(1, 19, 4), durationSeconds = 48),
+        HistoryEntry("Carol", "02079460999", "a2", "GSM line", incoming = true, missed = true, startMillis = at(1, 18, 31), durationSeconds = 0),
+    ) + history().drop(2)
+
     private fun at(daysAgo: Long, hour: Int, minute: Int): Long =
         LocalDate.now().minusDays(daysAgo).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -76,6 +84,6 @@ object Samples {
         SetupCheck("Run in background", "Keeps the app connected so calls arrive while the screen is off.", false, true, "Allow") {},
         SetupCheck("Samsung: Never sleeping apps", "Settings → Battery → Background usage limits → Never sleeping apps.", null, false, "Open app info") {},
         SetupCheck("Full-screen calls", "Shows the call screen over the lock screen.", true, true, "Allow") {},
-        SetupCheck("Bluetooth headsets", "Optional: lets calls use a Bluetooth headset.", false, false, "Allow") {},
+        SetupCheck("Bluetooth headsets", "Lets calls use a Bluetooth headset.", false, false, "Allow") {},
     )
 }

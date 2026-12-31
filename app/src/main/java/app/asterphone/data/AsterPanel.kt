@@ -2,7 +2,7 @@ package app.asterphone.data
 
 import java.net.URLDecoder
 
-/** The scheme, host and port the Aster tab may load. */
+/** The scheme, host and port the Aster page may load. */
 data class AsterOrigin(val scheme: String, val host: String, val port: Int) {
     /** True when [url] is on this origin. Anything unusual (user info, backslashes, another scheme) is not. */
     fun allows(url: String): Boolean = (AsterAddress.checkUrl(url) as? AddressCheck.Valid)?.origin == this
@@ -92,7 +92,7 @@ object AsterAddress {
     private val IPV6 = Regex("\\[[0-9A-Fa-f:.]+]")
 }
 
-/** File names for what the Aster tab downloads. */
+/** File names for what the Aster page downloads. */
 object AsterDownloads {
     private const val FALLBACK = "aster-download"
     private const val MAX_LENGTH = 120

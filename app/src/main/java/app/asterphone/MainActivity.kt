@@ -13,15 +13,17 @@ import app.asterphone.data.PhoneContacts
 import app.asterphone.sip.SipEngine
 import app.asterphone.ui.AppRoot
 import app.asterphone.ui.AsterPhoneTheme
+import app.asterphone.ui.Destination
+import app.asterphone.ui.Page
 import app.asterphone.ui.Tab
 
 class MainActivity : ComponentActivity() {
-    private var requestedTab by mutableStateOf<Tab?>(null)
+    private var requested by mutableStateOf<Destination?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        requestedTab = tabFrom(intent)
+        requested = destinationFrom(intent)
         val app = application as AsterPhoneApp
         setContent {
             AsterPhoneTheme {
@@ -29,8 +31,8 @@ class MainActivity : ComponentActivity() {
                     store = app.accountStore,
                     panel = app.asterPanel,
                     probes = app.asterProbes,
-                    requestedTab = requestedTab,
-                    onTabHandled = { requestedTab = null },
+                    requested = requested,
+                    onRequestHandled = { requested = null },
                     onOpenCall = ::openCall,
                 )
             }
@@ -39,7 +41,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requestedTab = tabFrom(intent)
+        requested = destinationFrom(intent)
     }
 
     override fun onStart() {
@@ -54,9 +56,9 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(this, CallActivity::class.java).setAction(CallActivity.ACTION_SHOW))
     }
 
-    private fun tabFrom(intent: Intent?): Tab? = when (intent?.getStringExtra(EXTRA_TAB)) {
-        TAB_RECENTS -> Tab.Recents
-        TAB_ACCOUNTS -> Tab.Accounts
+    private fun destinationFrom(intent: Intent?): Destination? = when (intent?.getStringExtra(EXTRA_TAB)) {
+        TAB_RECENTS -> Destination(Tab.Recents)
+        TAB_ACCOUNTS -> Destination(Tab.Settings, Page.Accounts)
         else -> null
     }
 

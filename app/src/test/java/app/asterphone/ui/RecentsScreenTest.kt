@@ -3,10 +3,12 @@ package app.asterphone.ui
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import app.asterphone.sip.AccountState
 import app.asterphone.sip.CallOutcome
 import app.asterphone.sip.HistoryEntry
@@ -110,12 +112,12 @@ class RecentsScreenTest {
     @Test
     fun menuCallsBackThroughAnotherAccountOrCopiesTheNumber() {
         show(Samples.history())
-        compose.onNodeWithContentDescription("More options for 502").performClick()
+        compose.onNodeWithText("502").performTouchInput { longClick() }
         compose.onNodeWithText("Call via Office").assertDoesNotExist()
         compose.onNodeWithText("Call via GSM line").performClick()
         assertEquals(listOf("a2" to "502"), calls)
 
-        compose.onNodeWithContentDescription("More options for 502").performClick()
+        compose.onNodeWithText("502").performTouchInput { longClick() }
         compose.onNodeWithText("Copy number").performClick()
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
         assertEquals("502", clipboard.primaryClip?.getItemAt(0)?.text)
@@ -151,5 +153,22 @@ class RecentsScreenTest {
         show(emptyList())
         compose.onNodeWithText("Recents").assertExists()
         compose.onNodeWithText("No calls yet").assertExists()
+    }
+
+    @Test
+    fun theMissedFilterKeepsOnlyMissedCalls() {
+        show(Samples.history())
+        compose.onNodeWithText("Missed").performClick()
+        assertEquals(1, compose.onAllNodesWithContentDescription("Call back").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Missed call").assertExists()
+        compose.onNodeWithText("All").performClick()
+        compose.onNodeWithContentDescription("Incoming call").assertExists()
+    }
+
+    @Test
+    fun theMissedFilterSaysWhenThereIsNothing() {
+        show(Samples.history().filter { !it.missed })
+        compose.onNodeWithText("Missed").performClick()
+        compose.onNodeWithText("No missed calls").assertExists()
     }
 }
