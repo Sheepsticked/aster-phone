@@ -23,8 +23,8 @@ android {
         applicationId = "app.asterphone"
         minSdk = 29
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.10.6"
+        versionCode = 24
+        versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // The SIP library ships native code for four ABIs; current phones only need arm64.
